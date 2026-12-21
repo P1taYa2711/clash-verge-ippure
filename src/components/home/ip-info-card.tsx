@@ -1,19 +1,25 @@
 import {
   LocationOnOutlined,
+  OpenInNewOutlined,
   RefreshOutlined,
+  ShieldOutlined,
   VisibilityOffOutlined,
   VisibilityOutlined,
 } from '@mui/icons-material'
 import {
   Box,
   Button,
+  Chip,
   FormControlLabel,
   IconButton,
+  LinearProgress,
   Skeleton,
   Switch,
+  Tooltip,
   Typography,
 } from '@mui/material'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import {
   forwardRef,
   memo,
@@ -26,7 +32,8 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { useLocalStorage } from '@/hooks/use-local-storage'
-import { getIpInfo } from '@/services/api'
+import { getIpInfo, type IpPurityLevel } from '@/services/api'
+import { IPPURE_WEB_URL } from '@/services/ip-purity'
 import { useQuery } from '@/services/query-client'
 import getSystem from '@/utils/get-system'
 
@@ -36,12 +43,34 @@ const IP_REFRESH_SECONDS = 300
 const COUNTDOWN_TICK_INTERVAL = 5_000
 const IP_INFO_CACHE_KEY = 'cv_ip_info_cache'
 
+const PURITY_COLOR_MAP: Record<
+  IpPurityLevel,
+  'success' | 'info' | 'warning' | 'error' | 'default'
+> = {
+  pure: 'success',
+  low: 'info',
+  medium: 'warning',
+  high: 'error',
+  unknown: 'default',
+}
+
+const PURITY_PROGRESS_COLOR_MAP: Record<
+  IpPurityLevel,
+  'success' | 'info' | 'warning' | 'error' | 'inherit'
+> = {
+  pure: 'success',
+  low: 'info',
+  medium: 'warning',
+  high: 'error',
+  unknown: 'inherit',
+}
+
 const InfoItem = memo(({ label, value }: { label: string; value?: string }) => (
   <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
     <Typography
       variant="body2"
       color="text.secondary"
-      sx={{ minwidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
+      sx={{ minWidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
     >
       {label}:
     </Typography>
@@ -91,9 +120,21 @@ const IPInfoCardContainer = forwardRef<HTMLElement, React.PropsWithChildren>(
         iconColor="info"
         ref={ref}
         action={
-          <IconButton size="small" onClick={() => mutate()}>
-            <RefreshOutlined />
-          </IconButton>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <Tooltip title={t('home.components.ipInfo.purity.openWeb')}>
+              <IconButton
+                size="small"
+                onClick={() => {
+                  void openUrl(IPPURE_WEB_URL)
+                }}
+              >
+                <OpenInNewOutlined fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <IconButton size="small" onClick={() => mutate()}>
+              <RefreshOutlined />
+            </IconButton>
+          </Box>
         }
       >
         {children}
@@ -158,8 +199,6 @@ export const IpInfoCard = () => {
             remainingSeconds: IP_REFRESH_SECONDS,
           })
         }
-      } else {
-        // Keep the expired state so the next eligible tick refreshes immediately.
       }
     } else {
       setCountdown({
@@ -174,36 +213,19 @@ export const IpInfoCard = () => {
 
     let timer: number | null = null
 
-    // Prefer DOM intersection state; Tauri visibility is unreliable on some platforms.
     if (hasIntersected) {
-      console.debug(
-        'IP info card has entered the viewport, starting the countdown interval.',
-      )
       timer = window.setInterval(onCountdownTick, COUNTDOWN_TICK_INTERVAL)
-    } else {
-      console.debug(
-        'IP info card has not yet entered the viewport, no counting down.',
-      )
     }
 
     document.addEventListener('visibilitychange', onVisibilityChange)
-    // Best-effort power saving; see https://github.com/tauri-apps/tauri/issues/10592.
     function onVisibilityChange() {
       if (document.hidden) {
-        console.debug('Document hidden, pause the interval')
         if (timer != null) {
           clearInterval(timer)
           timer = null
         }
-      } else if (hasIntersected) {
-        console.debug('Document visible, resume the interval')
-        if (timer == null) {
-          timer = window.setInterval(onCountdownTick, COUNTDOWN_TICK_INTERVAL)
-        }
-      } else {
-        console.debug(
-          'Document visible, but IP info card has never entered the viewport, not even once, not starting the interval.',
-        )
+      } else if (hasIntersected && timer == null) {
+        timer = window.setInterval(onCountdownTick, COUNTDOWN_TICK_INTERVAL)
       }
     }
 
@@ -216,6 +238,24 @@ export const IpInfoCard = () => {
   const toggleShowIp = useCallback(() => {
     setShowIp((prev) => !prev)
   }, [])
+
+  const purity = ipInfo?.purity
+  const riskLevel: IpPurityLevel = purity?.riskLevel ?? 'unknown'
+  const riskLevelLabel = t(
+    `home.components.ipInfo.purity.levels.${riskLevel}` as const,
+  )
+  const ipTypeLabel =
+    purity?.isResidential === true
+      ? t('home.components.ipInfo.purity.residential')
+      : purity?.isResidential === false
+        ? t('home.components.ipInfo.purity.datacenter')
+        : t('home.components.ipInfo.labels.unknown')
+  const ipSourceLabel =
+    purity?.isBroadcast === true
+      ? t('home.components.ipInfo.purity.broadcast')
+      : purity?.isBroadcast === false
+        ? t('home.components.ipInfo.purity.native')
+        : t('home.components.ipInfo.labels.unknown')
 
   let mainElement: React.ReactElement
 
@@ -253,7 +293,7 @@ export const IpInfoCard = () => {
         </Box>
       )
       break
-    default: // Normal render
+    default:
       mainElement = (
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
           <Box
@@ -370,6 +410,112 @@ export const IpInfoCard = () => {
                 value={ipInfo?.timezone}
               />
             </Box>
+          </Box>
+
+          {/* IPPure 纯净度与来源属性面板 */}
+          <Box
+            sx={{
+              mt: 1,
+              pt: 0.75,
+              borderTop: 1,
+              borderColor: 'divider',
+            }}
+          >
+            {purity ? (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 0.5,
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <ShieldOutlined
+                      sx={{ fontSize: '0.95rem', color: 'text.secondary' }}
+                    />
+                    <Typography variant="caption" color="text.secondary">
+                      {t('home.components.ipInfo.purity.title')}
+                    </Typography>
+                    <Chip
+                      size="small"
+                      label={riskLevelLabel}
+                      color={PURITY_COLOR_MAP[riskLevel]}
+                      variant="outlined"
+                      sx={{ height: 20, fontSize: '0.7rem' }}
+                    />
+                  </Box>
+                  <Typography
+                    variant="caption"
+                    sx={{ fontFamily: 'monospace', fontWeight: 500 }}
+                  >
+                    {purity.purityScore != null && purity.fraudScore != null
+                      ? t('home.components.ipInfo.purity.scoreSummary', {
+                          purity: purity.purityScore,
+                          risk: purity.fraudScore,
+                        })
+                      : t('home.components.ipInfo.labels.unknown')}
+                  </Typography>
+                </Box>
+
+                {purity.purityScore != null && (
+                  <LinearProgress
+                    variant="determinate"
+                    value={purity.purityScore}
+                    color={PURITY_PROGRESS_COLOR_MAP[riskLevel]}
+                    sx={{ height: 5, borderRadius: 999 }}
+                  />
+                )}
+
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 0.5,
+                  }}
+                >
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color={
+                      purity.isResidential === true
+                        ? 'success'
+                        : purity.isResidential === false
+                          ? 'warning'
+                          : 'default'
+                    }
+                    label={`${t('home.components.ipInfo.purity.ipType')}: ${ipTypeLabel}`}
+                    sx={{ height: 20, fontSize: '0.68rem' }}
+                  />
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color={
+                      purity.isBroadcast === false
+                        ? 'success'
+                        : purity.isBroadcast === true
+                          ? 'warning'
+                          : 'default'
+                    }
+                    label={`${t('home.components.ipInfo.purity.ipSource')}: ${ipSourceLabel}`}
+                    sx={{ height: 20, fontSize: '0.68rem' }}
+                  />
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={purity.provider}
+                    sx={{ height: 20, fontSize: '0.68rem', ml: 'auto' }}
+                  />
+                </Box>
+              </Box>
+            ) : (
+              <Typography variant="caption" color="text.secondary">
+                {t('home.components.ipInfo.purity.unavailable')}
+              </Typography>
+            )}
           </Box>
 
           <Box

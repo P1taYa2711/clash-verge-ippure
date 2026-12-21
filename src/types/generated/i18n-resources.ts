@@ -144,6 +144,25 @@ export interface TranslationResources {
             timezone: string
             unknown: string
           }
+          purity: {
+            broadcast: string
+            datacenter: string
+            ipSource: string
+            ipType: string
+            levels: {
+              high: string
+              low: string
+              medium: string
+              pure: string
+              unknown: string
+            }
+            native: string
+            openWeb: string
+            residential: string
+            scoreSummary: string
+            title: string
+            unavailable: string
+          }
           title: string
         }
         proxyTun: {

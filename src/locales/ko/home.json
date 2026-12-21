@@ -86,6 +86,25 @@
         "load": "IP 정보를 가져오지 못했습니다",
         "loadWithDetails": "IP 정보를 가져오지 못했습니다: {{message}}",
         "noServices": "사용 가능한 IP 감지 서비스가 없습니다"
+      },
+      "purity": {
+        "title": "IP Purity",
+        "openWeb": "View full report on IPPure",
+        "scoreSummary": "Purity {{purity}}% · Risk {{risk}}",
+        "ipType": "Type",
+        "ipSource": "Source",
+        "residential": "Residential",
+        "datacenter": "Datacenter",
+        "native": "Native IP",
+        "broadcast": "Broadcast IP",
+        "unavailable": "IP purity check unavailable (using fallback IP service)",
+        "levels": {
+          "pure": "Very Pure",
+          "low": "Low Risk",
+          "medium": "Medium Risk",
+          "high": "High Risk",
+          "unknown": "Unknown"
+        }
       }
     },
     "currentProxy": {

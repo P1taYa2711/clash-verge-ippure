@@ -86,6 +86,25 @@
         "load": "Falha ao obter informações de IP",
         "loadWithDetails": "Falha ao obter informações de IP: {{message}}",
         "noServices": "Nenhum serviço de detecção de IP disponível"
+      },
+      "purity": {
+        "title": "IP Purity",
+        "openWeb": "View full report on IPPure",
+        "scoreSummary": "Purity {{purity}}% · Risk {{risk}}",
+        "ipType": "Type",
+        "ipSource": "Source",
+        "residential": "Residential",
+        "datacenter": "Datacenter",
+        "native": "Native IP",
+        "broadcast": "Broadcast IP",
+        "unavailable": "IP purity check unavailable (using fallback IP service)",
+        "levels": {
+          "pure": "Very Pure",
+          "low": "Low Risk",
+          "medium": "Medium Risk",
+          "high": "High Risk",
+          "unknown": "Unknown"
+        }
       }
     },
     "currentProxy": {

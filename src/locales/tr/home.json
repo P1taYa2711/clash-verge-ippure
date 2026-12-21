@@ -86,6 +86,25 @@
         "load": "IP bilgisi alınamadı",
         "loadWithDetails": "IP bilgisi alınamadı: {{message}}",
         "noServices": "Kullanılabilir IP algılama hizmeti yok"
+      },
+      "purity": {
+        "title": "IP Purity",
+        "openWeb": "View full report on IPPure",
+        "scoreSummary": "Purity {{purity}}% · Risk {{risk}}",
+        "ipType": "Type",
+        "ipSource": "Source",
+        "residential": "Residential",
+        "datacenter": "Datacenter",
+        "native": "Native IP",
+        "broadcast": "Broadcast IP",
+        "unavailable": "IP purity check unavailable (using fallback IP service)",
+        "levels": {
+          "pure": "Very Pure",
+          "low": "Low Risk",
+          "medium": "Medium Risk",
+          "high": "High Risk",
+          "unknown": "Unknown"
+        }
       }
     },
     "currentProxy": {

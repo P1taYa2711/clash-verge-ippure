@@ -86,6 +86,25 @@
         "load": "获取 IP 信息失败",
         "loadWithDetails": "获取 IP 信息失败：{{message}}",
         "noServices": "暂无可用的 IP 检测服务"
+      },
+      "purity": {
+        "title": "IP 纯净度",
+        "openWeb": "在 IPPure 网站查看完整报告",
+        "scoreSummary": "纯净度 {{purity}}% · 风险分 {{risk}}",
+        "ipType": "类型",
+        "ipSource": "来源",
+        "residential": "住宅 IP",
+        "datacenter": "机房 IP",
+        "native": "原生 IP",
+        "broadcast": "广播 IP",
+        "unavailable": "纯净度检测暂不可用（已回退至基础 IP 检测）",
+        "levels": {
+          "pure": "极度纯净",
+          "low": "低风险",
+          "medium": "中风险",
+          "high": "高风险",
+          "unknown": "未知"
+        }
       }
     },
     "currentProxy": {

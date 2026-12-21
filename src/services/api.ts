@@ -6,6 +6,13 @@ import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 import { debugLog } from '@/utils/debug'
 
 import { getRuntimeConfig } from './cmds'
+import {
+  type IpInfo,
+  IPPURE_API_URL,
+  parseIpPureResponse,
+} from './ip-purity'
+
+export type { IpInfo, IpPurityInfo, IpPurityLevel } from './ip-purity'
 
 let userAgentPromise: Promise<string> | null = null
 const getUserAgentPromise = () =>
@@ -43,20 +50,6 @@ const retryWithBackoff = async <T>(
     }
   }
 }
-// Get current IP and geolocation information （refactored IP detection with service-specific mappings）
-interface IpInfo {
-  ip: string
-  country_code: string
-  country: string
-  region: string
-  city: string
-  organization: string
-  asn: number
-  asn_organization: string
-  longitude: number
-  latitude: number
-  timezone: string
-}
 
 // IP检测服务配置
 interface ServiceConfig {
@@ -64,7 +57,7 @@ interface ServiceConfig {
   mapping: (data: any) => IpInfo
 }
 
-// 可用的IP检测服务列表及字段映射
+// 可用的基础 IP 检测服务列表（当 IPPure 不可用时作为回退）
 const IP_CHECK_SERVICES: ServiceConfig[] = [
   {
     url: 'https://api.ip.sb/geoip',
@@ -253,21 +246,81 @@ const resolveIpProxy = async () => {
   }
 }
 
-// 获取当前IP和地理位置信息
+// 获取当前 IP、地理位置与 IPPure 纯净度信息（优先 IPPure，失败自动回退至基础检测服务）
 export const getIpInfo = async (): Promise<
   IpInfo & { lastFetchTs: number }
 > => {
-  // 配置参数
   const maxRetries = 2
+  const ippureTimeout = 8000
   const serviceTimeout = 5000
 
-  const shuffledServices = IP_CHECK_SERVICES.slice().sort(
-    () => Math.random() - 0.5,
-  )
   let lastError: unknown | null = null
   const userAgent = await getUserAgentPromise()
   const proxy = await resolveIpProxy()
   console.debug('User-Agent for IP detection:', userAgent)
+
+  // 1. 优先尝试 IPPure，一次性获取 IP 基础信息与纯净度指标
+  try {
+    return await retryWithBackoff(async (bail) => {
+      debugLog(`尝试 IPPure 纯净度检测服务: ${IPPURE_API_URL}`)
+      const timeoutController = new AbortController()
+      const timeoutId = setTimeout(() => {
+        timeoutController.abort()
+      }, ippureTimeout)
+
+      try {
+        const response = await fetch(IPPURE_API_URL, {
+          method: 'GET',
+          proxy,
+          signal: timeoutController.signal,
+          connectTimeout: ippureTimeout,
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': userAgent,
+          },
+        })
+
+        if (!response.ok) {
+          return bail(
+            new Error(
+              `IPPure 检测服务出错，状态码: ${response.status} from ${IPPURE_API_URL}`,
+            ),
+          )
+        }
+
+        let data: unknown
+        try {
+          data = await response.json()
+        } catch {
+          return bail(
+            new Error(`无法解析 IPPure JSON 响应 from ${IPPURE_API_URL}`),
+          )
+        }
+
+        const parsed = parseIpPureResponse(data)
+        if (!parsed) {
+          return bail(
+            new Error(`无效的 IPPure 响应格式 from ${IPPURE_API_URL}`),
+          )
+        }
+
+        debugLog(`IPPure 纯净度检测成功: ${parsed.ip}`)
+        return Object.assign(parsed, {
+          lastFetchTs: Date.now(),
+        })
+      } finally {
+        clearTimeout(timeoutId)
+      }
+    }, 1)
+  } catch (error) {
+    debugLog(`IPPure 检测服务失败，回退至基础 IP 检测服务`, error)
+    lastError = error
+  }
+
+  // 2. 回退至原有基础 IP 检测服务列表
+  const shuffledServices = IP_CHECK_SERVICES.slice().sort(
+    () => Math.random() - 0.5,
+  )
 
   for (const service of shuffledServices) {
     debugLog(`尝试IP检测服务: ${service.url}`)
@@ -310,7 +363,6 @@ export const getIpInfo = async (): Promise<
           if (data && data.ip) {
             debugLog(`IP检测成功，使用服务: ${service.url}`)
             return Object.assign(service.mapping(data), {
-              // use last fetch success timestamp
               lastFetchTs: Date.now(),
             })
           } else {
