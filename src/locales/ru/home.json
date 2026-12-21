@@ -86,6 +86,25 @@
         "load": "Не удалось получить информацию об IP",
         "loadWithDetails": "Не удалось получить сведения об IP: {{message}}",
         "noServices": "Нет доступных сервисов определения IP"
+      },
+      "purity": {
+        "title": "IP Purity",
+        "openWeb": "View full report on IPPure",
+        "scoreSummary": "Purity {{purity}}% · Risk {{risk}}",
+        "ipType": "Type",
+        "ipSource": "Source",
+        "residential": "Residential",
+        "datacenter": "Datacenter",
+        "native": "Native IP",
+        "broadcast": "Broadcast IP",
+        "unavailable": "IP purity check unavailable (using fallback IP service)",
+        "levels": {
+          "pure": "Very Pure",
+          "low": "Low Risk",
+          "medium": "Medium Risk",
+          "high": "High Risk",
+          "unknown": "Unknown"
+        }
       }
     },
     "currentProxy": {
