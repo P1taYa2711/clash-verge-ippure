@@ -1,7 +1,5 @@
 import {
   DnsOutlined,
-  HelpOutlineRounded,
-  HistoryEduOutlined,
   RouterOutlined,
   SettingsOutlined,
   SpeedOutlined,
@@ -21,7 +19,6 @@ import {
   Skeleton,
   Tooltip,
 } from '@mui/material'
-import { useLockFn } from 'ahooks'
 import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -32,11 +29,10 @@ import { EnhancedCard } from '@/components/home/enhanced-card'
 import { EnhancedTrafficStats } from '@/components/home/enhanced-traffic-stats'
 import { HomeProfileCard } from '@/components/home/home-profile-card'
 import { ProxyTunCard } from '@/components/home/proxy-tun-card'
+import { ModeSegmentedControl } from '@/components/shared/mode-segmented-control'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
 import { entry_lightweight_mode } from '@/services/cmds'
-import { mutate } from '@/services/mutate'
-import { showNotice } from '@/services/notice-service'
 import { openExternalUrl } from '@/utils/open-external-url'
 
 const preloadTestCard = () =>
@@ -88,15 +84,15 @@ interface HomeCardsSettings {
 
 const DEFAULT_HOME_CARDS: HomeCardsSettings = {
   info: false,
-  profile: true,
-  proxy: true,
   network: true,
-  mode: true,
-  traffic: true,
-  clashinfo: true,
-  systeminfo: true,
-  test: true,
   ip: true,
+  clashinfo: true,
+  profile: true,
+  proxy: false,
+  mode: false,
+  traffic: false,
+  systeminfo: false,
+  test: false,
 }
 
 const serializeCardFlags = (cards: HomeCardsSettings) =>
@@ -235,21 +231,11 @@ const HomePage = () => {
   const { verge } = useVerge()
   const { current, mutateProfiles } = useProfiles()
 
-  // 设置弹窗的状态
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  // 卡片显示状态
   const homeCards =
     (verge?.home_cards as HomeCardsSettings | undefined) ?? DEFAULT_HOME_CARDS
 
-  // 文档链接函数
-  const toGithubDoc = useLockFn(() =>
-    openExternalUrl('https://clash-verge-rev.github.io/index.html').catch(
-      showNotice.error,
-    ),
-  )
-
-  // 新增：打开设置弹窗
   const openSettings = useCallback(() => {
     setSettingsOpen(true)
   }, [])
@@ -267,21 +253,33 @@ const HomePage = () => {
     [homeCards],
   )
 
-  const criticalCards = useMemo(
+  const primaryCards = useMemo(
     () => [
+      renderCard('network', <NetworkSettingsCard />),
+      renderCard(
+        'ip',
+        <Suspense fallback={<Skeleton variant="rectangular" height={220} />}>
+          <LazyIpInfoCard />
+        </Suspense>,
+      ),
+      renderCard(
+        'clashinfo',
+        <Suspense fallback={<Skeleton variant="rectangular" height={220} />}>
+          <LazyClashInfoCard />
+        </Suspense>,
+      ),
       renderCard(
         'profile',
         <HomeProfileCard current={current} onProfileUpdated={mutateProfiles} />,
       ),
-      renderCard('proxy', <CurrentProxyCard />),
-      renderCard('network', <NetworkSettingsCard />),
-      renderCard('mode', <ClashModeEnhancedCard />),
     ],
     [current, mutateProfiles, renderCard],
   )
 
-  const nonCriticalCards = useMemo(
+  const secondaryCards = useMemo(
     () => [
+      renderCard('proxy', <CurrentProxyCard />),
+      renderCard('mode', <ClashModeEnhancedCard />),
       renderCard(
         'traffic',
         <EnhancedCard
@@ -300,18 +298,6 @@ const HomePage = () => {
         </Suspense>,
       ),
       renderCard(
-        'ip',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazyIpInfoCard />
-        </Suspense>,
-      ),
-      renderCard(
-        'clashinfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazyClashInfoCard />
-        </Suspense>,
-      ),
-      renderCard(
         'systeminfo',
         <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
           <LazySystemInfoCard />
@@ -320,46 +306,25 @@ const HomePage = () => {
     ],
     [t, renderCard],
   )
+
   return (
     <BasePage
       title={t('home.page.title')}
-      contentStyle={{ padding: 2 }}
+      center={<ModeSegmentedControl />}
+      contentStyle={{ padding: '4px 0' }}
       header={
-        <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <Tooltip title={t('home.page.tooltips.lightweightMode')} arrow>
-            <IconButton
-              onClick={async () =>
-                await mutate(() => entry_lightweight_mode(), {
-                  id: 'entry-lightweight-mode',
-                  errorNotice: false,
-                })
-              }
-              size="small"
-              color="inherit"
-            >
-              <HistoryEduOutlined />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={t('home.page.tooltips.manual')} arrow>
-            <IconButton onClick={toGithubDoc} size="small" color="inherit">
-              <HelpOutlineRounded />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={t('home.page.tooltips.settings')} arrow>
-            <IconButton onClick={openSettings} size="small" color="inherit">
-              <SettingsOutlined />
-            </IconButton>
-          </Tooltip>
-        </Box>
+        <Tooltip title={t('home.page.tooltips.settings')} arrow>
+          <IconButton onClick={openSettings} size="small" color="inherit">
+            <SettingsOutlined fontSize="small" />
+          </IconButton>
+        </Tooltip>
       }
     >
-      <Grid container spacing={1.5} columns={{ xs: 6, sm: 6, md: 12 }}>
-        {criticalCards}
-
-        {nonCriticalCards}
+      <Grid container spacing={2} columns={{ xs: 6, sm: 6, md: 12 }}>
+        {primaryCards}
+        {secondaryCards}
       </Grid>
 
-      {/* 首页设置弹窗 */}
       {settingsOpen && (
         <HomeSettingsDialog
           key={serializeCardFlags(homeCards)}
@@ -371,7 +336,6 @@ const HomePage = () => {
   )
 }
 
-// 增强版网络设置卡片组件
 const NetworkSettingsCard = () => {
   const { t } = useTranslation()
   return (
@@ -386,7 +350,6 @@ const NetworkSettingsCard = () => {
   )
 }
 
-// 增强版 Clash 模式卡片组件
 const ClashModeEnhancedCard = () => {
   const { t } = useTranslation()
   return (

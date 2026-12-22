@@ -1,7 +1,6 @@
-import { Box, Typography, alpha, useTheme } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import { forwardRef, ReactNode } from 'react'
 
-// 自定义卡片组件接口
 interface EnhancedCardProps {
   title: ReactNode
   icon: ReactNode
@@ -12,7 +11,6 @@ interface EnhancedCardProps {
   noContentPadding?: boolean
 }
 
-// 自定义卡片组件
 export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
   (
     {
@@ -20,16 +18,11 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
       icon,
       action,
       children,
-      iconColor = 'primary',
       minHeight,
       noContentPadding = false,
     },
     ref,
   ) => {
-    const theme = useTheme()
-    const isDark = theme.palette.mode === 'dark'
-
-    // 统一的标题截断样式
     const titleTruncateStyle = {
       minWidth: 0,
       maxWidth: '100%',
@@ -45,26 +38,28 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
-          borderRadius: 2,
-          backgroundColor: isDark ? '#282a36' : '#ffffff',
+          borderRadius: '14px',
+          backgroundColor: 'var(--cv-card-bg)',
+          border: '1px solid var(--cv-border-color)',
+          overflow: 'hidden',
         }}
         ref={ref}
       >
         <Box
           sx={{
-            px: 2,
-            py: 1,
+            px: 2.25,
+            pt: 1.75,
+            pb: 1.25,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderBottom: 1,
-            borderColor: 'divider',
           }}
         >
           <Box
             sx={{
               display: 'flex',
               alignItems: 'center',
+              gap: 1,
               minWidth: 0,
               flex: 1,
               overflow: 'hidden',
@@ -72,16 +67,14 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
           >
             <Box
               sx={{
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderRadius: 1.5,
-                width: 38,
-                height: 38,
-                mr: 1.5,
+                color: 'text.secondary',
                 flexShrink: 0,
-                backgroundColor: alpha(theme.palette[iconColor].main, 0.12),
-                color: theme.palette[iconColor].main,
+                '& svg': {
+                  fontSize: 19,
+                },
               }}
             >
               {icon}
@@ -92,8 +85,10 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
                   variant="h6"
                   sx={{
                     ...titleTruncateStyle,
-                    fontWeight: 'medium',
-                    fontSize: 18,
+                    fontWeight: 600,
+                    fontSize: '15px',
+                    letterSpacing: '-0.01em',
+                    color: 'text.primary',
                   }}
                   title={title}
                 >
@@ -104,14 +99,16 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
               )}
             </Box>
           </Box>
-          {action && <Box sx={{ ml: 2, flexShrink: 0 }}>{action}</Box>}
+          {action && <Box sx={{ ml: 1.5, flexShrink: 0 }}>{action}</Box>}
         </Box>
         <Box
           sx={{
             flex: 1,
             display: 'flex',
             flexDirection: 'column',
-            p: noContentPadding ? 0 : 2,
+            px: noContentPadding ? 0 : 2.25,
+            pb: noContentPadding ? 0 : 2,
+            pt: noContentPadding ? 0 : 0.25,
             ...(minHeight && { minHeight }),
           }}
         >

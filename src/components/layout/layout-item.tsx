@@ -1,5 +1,4 @@
 import {
-  alpha,
   ListItem,
   ListItemButton,
   ListItemIcon,
@@ -17,6 +16,7 @@ interface Props {
   icon: ReactNode[]
   sortable?: SortableItemRenderProps
 }
+
 export const LayoutItem = (props: Props) => {
   const { to, children, icon, sortable } = props
   const { verge } = useVerge()
@@ -28,73 +28,70 @@ export const LayoutItem = (props: Props) => {
 
   const effectiveMenuIcon =
     navCollapsed && menu_icon === 'disable' ? 'monochrome' : menu_icon
-  const expandedColorful = !navCollapsed && effectiveMenuIcon === 'colorful'
 
   return (
     <ListItem
       ref={sortable?.ref}
       style={sortable?.style}
-      sx={{ py: 0.5, maxWidth: 250, mx: 'auto', padding: '4px 0px' }}
+      sx={{ py: 0.25, px: 0, maxWidth: 250, mx: 'auto' }}
     >
       <ListItemButton
         ref={sortable?.handleRef}
         selected={!!match}
-        sx={[
-          {
-            borderRadius: 2,
-            marginLeft: 1.25,
-            paddingLeft: 1,
-            paddingRight: 1,
-            marginRight: 1.25,
-            cursor: 'pointer',
-            '& .MuiListItemText-primary': {
-              color: 'text.primary',
-              fontWeight: '700',
+        sx={({ palette }) => ({
+          borderRadius: '10px',
+          mx: 1.5,
+          px: 1.5,
+          py: 0.85,
+          minHeight: 38,
+          gap: 1.25,
+          cursor: 'pointer',
+          transition: 'background-color 0.16s ease, color 0.16s ease',
+          '&:hover': {
+            bgcolor: 'var(--cv-hover-bg)',
+          },
+          '& .MuiListItemIcon-root': {
+            minWidth: 20,
+            color: match
+              ? palette.mode === 'light'
+                ? '#248A3D'
+                : '#60A5FA'
+              : 'text.secondary',
+            '& svg': {
+              fontSize: 19,
             },
           },
-          expandedColorful && {
-            display: 'grid',
-            gridTemplateColumns: '1fr minmax(0, max-content) 1fr',
-            paddingRight: '1px',
-            '& .MuiListItemIcon-root': { minWidth: 'auto', mr: 0.5 },
+          '& .MuiListItemText-primary': {
+            fontSize: '13.5px',
+            fontWeight: match ? 600 : 500,
+            color: match
+              ? palette.mode === 'light'
+                ? '#1E7A34'
+                : '#FFFFFF'
+              : 'text.secondary',
+            letterSpacing: '-0.005em',
           },
-          ({ palette: { mode, primary } }) => {
-            const bgcolor =
-              mode === 'light'
-                ? alpha(primary.main, 0.15)
-                : alpha(primary.main, 0.35)
-            const color = mode === 'light' ? '#1f1f1f' : '#ffffff'
-            return {
-              '&.Mui-selected': { bgcolor },
-              '&.Mui-selected:hover': { bgcolor },
-              '&.Mui-selected .MuiListItemText-primary': { color },
-            }
+          '&.Mui-selected': {
+            bgcolor: 'var(--cv-pill-active-bg)',
           },
-        ]}
+          '&.Mui-selected:hover': {
+            bgcolor: 'var(--cv-pill-active-bg)',
+          },
+        })}
         title={navCollapsed ? children : undefined}
         aria-label={navCollapsed ? children : undefined}
         onClick={() => navigate(to)}
       >
         {(effectiveMenuIcon === 'monochrome' || !effectiveMenuIcon) && (
-          <ListItemIcon
-            sx={{
-              color: 'text.primary',
-              marginLeft: '6px',
-              cursor: 'inherit',
-            }}
-          >
-            {icon[0]}
-          </ListItemIcon>
+          <ListItemIcon sx={{ cursor: 'inherit' }}>{icon[0]}</ListItemIcon>
         )}
         {effectiveMenuIcon === 'colorful' && (
           <ListItemIcon sx={{ cursor: 'inherit' }}>{icon[1]}</ListItemIcon>
         )}
         <ListItemText
           sx={{
-            textAlign: 'center',
-            marginLeft:
-              effectiveMenuIcon === 'disable' || expandedColorful ? 0 : '-35px',
-            overflowWrap: expandedColorful ? 'anywhere' : undefined,
+            m: 0,
+            textAlign: 'left',
           }}
           primary={children}
         />

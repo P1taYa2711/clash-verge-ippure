@@ -90,7 +90,9 @@ const SwitchRow = ({
         pr: 2,
         borderRadius: 1.5,
         bgcolor: highlight
-          ? alpha(theme.palette.success.main, 0.07)
+          ? theme.palette.mode === 'dark'
+            ? alpha('#2563EB', 0.16)
+            : alpha('#34C759', 0.1)
           : 'transparent',
         opacity: disabled ? 0.6 : 1,
         transition: 'background-color 0.3s',
@@ -98,7 +100,7 @@ const SwitchRow = ({
     >
       <Box sx={{ display: 'flex', alignItems: 'center' }}>
         {active ? (
-          <PlayCircleOutlineRounded sx={{ color: 'success.main', mr: 1 }} />
+          <PlayCircleOutlineRounded sx={{ color: theme.palette.mode === 'dark' ? '#3B82F6' : '#34C759', mr: 1 }} />
         ) : (
           <PauseCircleOutlineRounded sx={{ color: 'text.disabled', mr: 1 }} />
         )}

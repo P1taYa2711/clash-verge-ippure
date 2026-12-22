@@ -12,11 +12,11 @@
     overflow: hidden;
 
     &__left {
-      flex: 1 0 200px;
+      flex: 0 0 216px;
+      width: 216px;
       display: flex;
       height: 100%;
-      width: 100%;
-      padding: 0 0 8px;
+      padding: 0 0 14px;
       flex-direction: column;
       align-self: stretch;
       box-sizing: border-box;
@@ -25,6 +25,7 @@
       -moz-user-select: none;
       -ms-user-select: none;
       overflow: hidden;
+      background-color: var(--cv-sidebar-bg);
       border-right: 1px solid var(--divider-color);
 
       .the-logo {
@@ -70,12 +71,8 @@
       }
 
       .the-traffic {
-        flex: 0 0 60px;
-
-        > div {
-          margin: 0 auto;
-          padding: 0 20px;
-        }
+        flex: 0 0 auto;
+        padding: 0 12px;
       }
     }
 
@@ -214,17 +211,14 @@
     }
 
     .layout-content__left .the-logo {
-      flex: 1 0 58px;
-      margin-top: 10px;
-      margin-left: 10px;
-      padding-top: 5px;
-      padding-left: 10px;
-      padding-right: 20px;
-      padding-bottom: 16px;
+      flex: 0 0 56px;
+      margin-top: 4px;
+      margin-left: 0;
+      padding: 8px 18px 8px 18px;
     }
 
     .layout-content__right .the-content {
-      top: 5px;
+      top: 0;
     }
   }
 }

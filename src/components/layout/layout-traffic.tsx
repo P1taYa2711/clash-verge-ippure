@@ -2,9 +2,7 @@ import {
   ArrowDownwardRounded,
   ArrowUpwardRounded,
   ErrorOutlineRounded,
-  MemoryRounded,
 } from '@mui/icons-material'
-import type { BoxProps, SvgIconProps, TypographyProps } from '@mui/material'
 import { Box, Typography } from '@mui/material'
 import { useEffect, useRef } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
@@ -18,23 +16,23 @@ import parseTraffic from '@/utils/parse-traffic'
 
 import { TrafficGraph, type TrafficRef } from './traffic-graph'
 
-const unavailableSx = {
-  p: 1,
-  minHeight: 60,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  bgcolor: 'error.light',
-  borderRadius: 1,
-  color: 'error.contrastText',
-}
-
 const TrafficUnavailableFallback = () => {
   const { t } = useTranslation()
 
   return (
-    <Box sx={unavailableSx}>
-      <ErrorOutlineRounded sx={{ mr: 1, fontSize: 20 }} />
+    <Box
+      sx={{
+        p: 1,
+        minHeight: 48,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        bgcolor: 'var(--cv-inset-bg)',
+        borderRadius: '10px',
+        color: 'text.secondary',
+      }}
+    >
+      <ErrorOutlineRounded sx={{ mr: 0.75, fontSize: 16 }} />
       <Typography variant="caption">
         {t('shared.feedback.errors.trafficUnavailable')}
       </Typography>
@@ -42,44 +40,11 @@ const TrafficUnavailableFallback = () => {
   )
 }
 
-// Stable identities keep the emotion sx cache effective across the ~1Hz
-// traffic-driven re-renders of LayoutTraffic.
-const boxStyle = {
-  sx: {
-    display: 'flex',
-    alignItems: 'center',
-    whiteSpace: 'nowrap',
-  },
-} satisfies Pick<BoxProps, 'sx'>
-const memoryBoxStyle: Pick<BoxProps, 'sx'> = {
-  sx: {
-    ...boxStyle.sx,
-    cursor: 'auto',
-  },
-}
-const iconStyle: Pick<SvgIconProps, 'sx'> = {
-  sx: { mr: '8px', fontSize: 16 },
-}
-const valStyle: Pick<TypographyProps, 'component' | 'sx'> = {
-  component: 'span',
-  sx: { flex: '1 1 56px', userSelect: 'none', textAlign: 'center' },
-}
-const unitStyle: Pick<TypographyProps, 'component' | 'color' | 'sx'> = {
-  component: 'span',
-  color: 'grey.500',
-  sx: {
-    flex: '0 1 27px',
-    userSelect: 'none',
-    fontSize: '12px',
-    textAlign: 'right',
-  },
-}
-
 export const LayoutTraffic = () => {
   const { t } = useTranslation()
   const { verge } = useVerge()
 
-  const trafficGraph = verge?.traffic_graph ?? true
+  const trafficGraph = verge?.traffic_graph ?? false
   const displayMemory = verge?.enable_memory_usage ?? true
 
   const trafficRef = useRef<TrafficRef>(null)
@@ -114,57 +79,105 @@ export const LayoutTraffic = () => {
         console.error('[LayoutTraffic]', error, errorInfo)
       }
     >
-      <Box sx={{ position: 'relative' }}>
+      <Box
+        sx={{
+          borderRadius: '12px',
+          bgcolor: 'var(--cv-card-bg)',
+          border: '1px solid var(--cv-border-color)',
+          px: 1.25,
+          py: 1,
+        }}
+      >
         {trafficGraph && pageVisible && (
           <div
-            style={{ width: '100%', height: 60, marginBottom: 6 }}
+            style={{ width: '100%', height: 42, marginBottom: 6 }}
             onClick={trafficRef.current?.toggleStyle}
           >
             <TrafficGraph ref={trafficRef} />
           </div>
         )}
 
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 0.75,
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
           <Box
-            title={`${t('home.components.traffic.metrics.uploadSpeed')}`}
-            {...boxStyle}
-          >
-            <ArrowUpwardRounded
-              {...iconStyle}
-              color={(traffic?.up || 0) > 0 ? 'secondary' : 'disabled'}
-            />
-            <Typography {...valStyle} color="secondary">
-              {up}
-            </Typography>
-            <Typography {...unitStyle}>{upUnit}/s</Typography>
-          </Box>
-
-          <Box
-            title={`${t('home.components.traffic.metrics.downloadSpeed')}`}
-            {...boxStyle}
+            title={t('home.components.traffic.metrics.downloadSpeed')}
+            sx={{ display: 'flex', alignItems: 'center', gap: 0.35, minWidth: 0 }}
           >
             <ArrowDownwardRounded
-              {...iconStyle}
-              color={(traffic?.down || 0) > 0 ? 'primary' : 'disabled'}
+              sx={{
+                fontSize: 13,
+                color: (traffic?.down || 0) > 0 ? 'primary.main' : 'text.disabled',
+              }}
             />
-            <Typography {...valStyle} color="primary">
-              {down}
+            <Typography
+              component="span"
+              sx={{
+                fontSize: '11.5px',
+                fontWeight: 600,
+                color: 'text.primary',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {down} {downUnit}/s
             </Typography>
-            <Typography {...unitStyle}>{downUnit}/s</Typography>
           </Box>
 
-          {displayMemory && (
-            <Box
-              title={`${t('home.components.traffic.metrics.memoryUsage')} `}
-              {...memoryBoxStyle}
-              color={'disabled'}
+          <Box
+            title={t('home.components.traffic.metrics.uploadSpeed')}
+            sx={{ display: 'flex', alignItems: 'center', gap: 0.35, minWidth: 0 }}
+          >
+            <ArrowUpwardRounded
+              sx={{
+                fontSize: 13,
+                color: (traffic?.up || 0) > 0 ? 'success.main' : 'text.disabled',
+              }}
+            />
+            <Typography
+              component="span"
+              sx={{
+                fontSize: '11.5px',
+                fontWeight: 600,
+                color: 'text.primary',
+                whiteSpace: 'nowrap',
+              }}
             >
-              <MemoryRounded {...iconStyle} />
-              <Typography {...valStyle}>{inuse}</Typography>
-              <Typography {...unitStyle}>{inuseUnit}</Typography>
-            </Box>
-          )}
+              {up} {upUnit}/s
+            </Typography>
+          </Box>
         </Box>
+
+        {displayMemory && (
+          <Box
+            title={t('home.components.traffic.metrics.memoryUsage')}
+            sx={{
+              mt: 0.6,
+              pt: 0.6,
+              borderTop: '1px solid var(--divider-color)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            <Typography
+              component="span"
+              sx={{
+                fontSize: '11px',
+                color: 'text.secondary',
+                fontWeight: 500,
+              }}
+            >
+              {t('home.components.traffic.metrics.memoryUsage')}: {inuse} {inuseUnit}
+            </Typography>
+          </Box>
+        )}
       </Box>
     </ErrorBoundary>
   )

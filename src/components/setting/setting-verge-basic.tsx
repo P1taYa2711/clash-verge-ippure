@@ -32,21 +32,8 @@ const OS = getSystem()
 
 const languageOptions = supportedLanguages.map((code) => {
   const labels: { [key: string]: string } = {
-    en: 'English',
-    ru: 'Русский',
     zh: '简体中文',
-    fa: 'فارسی',
-    tt: 'Татар',
-    id: 'Bahasa Indonesia',
-    ar: 'العربية',
-    ko: '한국어',
-    tr: 'Türkçe',
-    de: 'Deutsch',
-    es: 'Español',
-    jp: '日本語',
-    zhtw: '繁體中文',
-    pt: 'Português',
-    vi: 'Tiếng Việt',
+    en: 'English',
   }
   const label = labels[code] || code
   return { code, label }

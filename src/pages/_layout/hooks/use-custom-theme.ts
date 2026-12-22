@@ -175,11 +175,107 @@ export const useCustomTheme = () => {
             default: dt.background_color,
           },
         },
+        shape: {
+          borderRadius: 12,
+        },
         shadows: Array(25).fill('none') as Shadows,
         typography: {
           fontFamily: setting.font_family
             ? `${setting.font_family}, ${dt.font_family}`
             : dt.font_family,
+        },
+        components: {
+          MuiCssBaseline: {
+            styleOverrides: {
+              body: {
+                WebkitFontSmoothing: 'antialiased',
+                MozOsxFontSmoothing: 'grayscale',
+              },
+            },
+          },
+          MuiButton: {
+            styleOverrides: {
+              root: {
+                textTransform: 'none',
+                borderRadius: 8,
+                fontWeight: 500,
+              },
+            },
+          },
+          MuiChip: {
+            styleOverrides: {
+              root: {
+                borderRadius: 8,
+                fontWeight: 500,
+              },
+            },
+          },
+          MuiSwitch: {
+            styleOverrides: {
+              root: {
+                width: 42,
+                height: 24,
+                padding: 0,
+              },
+              switchBase: {
+                padding: 0,
+                margin: 2,
+                transitionDuration: '200ms',
+                '&.Mui-checked': {
+                  transform: 'translateX(18px)',
+                  color: '#fff',
+                  '& + .MuiSwitch-track': {
+                    backgroundColor: mode === 'light' ? '#34C759' : '#2563EB',
+                    opacity: 1,
+                    border: 0,
+                  },
+                },
+              },
+              thumb: {
+                boxSizing: 'border-box',
+                width: 20,
+                height: 20,
+                backgroundColor: '#FFFFFF',
+                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.28)',
+              },
+              track: {
+                borderRadius: 12,
+                backgroundColor:
+                  mode === 'light'
+                    ? 'rgba(120, 120, 128, 0.28)'
+                    : 'rgba(120, 120, 128, 0.36)',
+                opacity: 1,
+              },
+            },
+          },
+          MuiOutlinedInput: {
+            styleOverrides: {
+              root: {
+                borderRadius: 10,
+              },
+            },
+          },
+          MuiDialog: {
+            styleOverrides: {
+              paper: {
+                borderRadius: 16,
+                border:
+                  mode === 'light'
+                    ? '1px solid rgba(0, 0, 0, 0.08)'
+                    : '1px solid rgba(255, 255, 255, 0.1)',
+              },
+            },
+          },
+          MuiDivider: {
+            styleOverrides: {
+              root: {
+                borderColor:
+                  mode === 'light'
+                    ? 'rgba(0, 0, 0, 0.07)'
+                    : 'rgba(255, 255, 255, 0.08)',
+              },
+            },
+          },
         },
       })
     } catch (e) {
@@ -208,31 +304,61 @@ export const useCustomTheme = () => {
 
     const rootEle = document.documentElement
     if (rootEle) {
-      const backgroundColor = mode === 'light' ? '#ECECEC' : dt.background_color
-      const selectColor = mode === 'light' ? '#f5f5f5' : '#3E3E3E'
-      const scrollColor = mode === 'light' ? '#90939980' : '#555555'
-      const dividerColor =
-        mode === 'light' ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.06)'
+      const isLight = mode === 'light'
+      const backgroundColor = isLight ? '#F5F5F7' : '#161618'
+      const selectColor = isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.09)'
+      const scrollColor = isLight ? 'rgba(0, 0, 0, 0.22)' : 'rgba(255, 255, 255, 0.22)'
+      const dividerColor = isLight
+        ? 'rgba(0, 0, 0, 0.07)'
+        : 'rgba(255, 255, 255, 0.08)'
       rootEle.style.setProperty('--divider-color', dividerColor)
       rootEle.style.setProperty('--background-color', backgroundColor)
+      rootEle.style.setProperty('--cv-canvas-bg', backgroundColor)
+      rootEle.style.setProperty('--cv-sidebar-bg', isLight ? '#F9F9FB' : '#1C1C1F')
+      rootEle.style.setProperty('--cv-card-bg', isLight ? '#FFFFFF' : '#222226')
+      rootEle.style.setProperty('--cv-inset-bg', isLight ? '#F2F2F7' : '#2B2B30')
+      rootEle.style.setProperty(
+        '--cv-hover-bg',
+        isLight ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.06)',
+      )
+      rootEle.style.setProperty(
+        '--cv-border-color',
+        isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.09)',
+      )
+      rootEle.style.setProperty(
+        '--cv-border-strong',
+        isLight ? 'rgba(0, 0, 0, 0.14)' : 'rgba(255, 255, 255, 0.15)',
+      )
+      rootEle.style.setProperty(
+        '--cv-segment-bg',
+        isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.07)',
+      )
+      rootEle.style.setProperty(
+        '--cv-segment-active-bg',
+        isLight ? '#FFFFFF' : '#3A3A40',
+      )
+      rootEle.style.setProperty(
+        '--cv-pill-active-bg',
+        isLight ? 'rgba(52, 199, 89, 0.14)' : 'rgba(37, 99, 235, 0.22)',
+      )
       rootEle.style.setProperty('--selection-color', selectColor)
       rootEle.style.setProperty('--scroller-color', scrollColor)
       rootEle.style.setProperty('--primary-main', muiTheme.palette.primary.main)
       rootEle.style.setProperty(
         '--background-color-alpha',
-        alpha(muiTheme.palette.primary.main, 0.1),
+        alpha(muiTheme.palette.primary.main, 0.12),
       )
       rootEle.style.setProperty(
         '--window-border-color',
-        mode === 'light' ? '#cccccc' : '#1E1E1E',
+        isLight ? 'rgba(0, 0, 0, 0.09)' : 'rgba(255, 255, 255, 0.09)',
       )
       rootEle.style.setProperty(
         '--scrollbar-bg',
-        mode === 'light' ? '#f1f1f1' : '#2E303D',
+        'transparent',
       )
       rootEle.style.setProperty(
         '--scrollbar-thumb',
-        mode === 'light' ? '#c1c1c1' : '#555555',
+        isLight ? 'rgba(0, 0, 0, 0.2)' : 'rgba(255, 255, 255, 0.18)',
       )
       rootEle.style.setProperty(
         '--user-background-image',
@@ -302,15 +428,17 @@ export const useCustomTheme = () => {
           border-color: var(--window-border-color) !important;
         }
 
-        /* 确保模态框和对话框也使用暗色主题 */
+        /* 确保模态框和对话框使用统一表面色 */
         .MuiDialog-paper {
-          background-color: ${mode === 'light' ? '#ffffff' : '#2E303D'} !important;
+          background-color: var(--cv-card-bg) !important;
         }
 
-        /* 移除可能的白色点或线条 */
+        .cv-tabular {
+          font-variant-numeric: tabular-nums;
+        }
+
         * {
           outline: none !important;
-          box-shadow: none !important;
         }
       `
 

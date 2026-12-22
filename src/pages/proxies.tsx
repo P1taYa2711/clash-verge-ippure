@@ -1,5 +1,5 @@
 import { WarningRounded } from '@mui/icons-material'
-import { Box, Button, ButtonGroup } from '@mui/material'
+import { Box } from '@mui/material'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -12,7 +12,8 @@ import {
 import { ProviderButton } from '@/components/proxy/provider-button'
 import { ProxyChainButton } from '@/components/proxy/proxy-chain-button'
 import { ProxyGroups } from '@/components/proxy/proxy-groups'
-import { CLASH_MODES } from '@/hooks/clash-mode'
+import { ProxyMasterDetail } from '@/components/proxy/proxy-master-detail'
+import { ModeSegmentedControl } from '@/components/shared/mode-segmented-control'
 import { useClashModeController } from '@/hooks/use-clash-mode-controller'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useProfiles } from '@/hooks/use-profiles'
@@ -23,7 +24,6 @@ const readGroup = (value: string): string =>
 const ProxyPage = () => {
   const { t } = useTranslation()
 
-  // 从 localStorage 恢复链式代理按钮状态
   const [isChainMode, setIsChainMode] = useState(() => {
     try {
       const saved = localStorage.getItem('proxy-chain-mode-enabled')
@@ -33,7 +33,7 @@ const ProxyPage = () => {
     }
   })
 
-  const { currentMode, isPending, onChangeMode } = useClashModeController()
+  const { currentMode, isPending } = useClashModeController()
   const { current } = useProfiles()
   const [selectedGroup, setSelectedGroup] = useLocalStorage(
     `proxy-chain-group:${current?.uid}`,
@@ -93,25 +93,12 @@ const ProxyPage = () => {
           t('proxies.page.title.default')
         )
       }
+      center={
+        <ModeSegmentedControl onBeforeChange={() => setTarget(undefined)} />
+      }
       header={
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <ProviderButton />
-
-          <ButtonGroup size="small">
-            {CLASH_MODES.map((mode) => (
-              <Button
-                key={mode}
-                variant={mode === currentMode ? 'contained' : 'outlined'}
-                onClick={() => {
-                  setTarget(undefined)
-                  return onChangeMode(mode)
-                }}
-                sx={{ textTransform: 'capitalize' }}
-              >
-                {t(`proxies.page.modes.${mode}`)}
-              </Button>
-            ))}
-          </ButtonGroup>
 
           <ProxyChainButton
             key={current?.uid}
@@ -124,13 +111,17 @@ const ProxyPage = () => {
       }
     >
       {currentMode ? (
-        <ProxyGroups
-          mode={editorMode ?? currentMode}
-          chainGroup={selectedGroup}
-          onGroupSelect={setSelectedGroup}
-          isChainMode={isChainMode}
-          onExitChainMode={onExitChainMode}
-        />
+        isChainMode ? (
+          <ProxyGroups
+            mode={editorMode ?? currentMode}
+            chainGroup={selectedGroup}
+            onGroupSelect={setSelectedGroup}
+            isChainMode={isChainMode}
+            onExitChainMode={onExitChainMode}
+          />
+        ) : (
+          <ProxyMasterDetail mode={editorMode ?? currentMode} />
+        )
       ) : isPending ? (
         <BaseLoading />
       ) : (

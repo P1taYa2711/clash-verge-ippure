@@ -1,9 +1,0 @@
-{
-  "page": {
-    "title": "Nhật ký"
-  },
-  "actions": {
-    "showDescending": "Mới nhất trước",
-    "showAscending": "Cũ nhất trước"
-  }
-}

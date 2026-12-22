@@ -1,23 +1,7 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 
-export const supportedLanguages = [
-  'en',
-  'ru',
-  'zh',
-  'fa',
-  'tt',
-  'id',
-  'ar',
-  'ko',
-  'tr',
-  'de',
-  'es',
-  'jp',
-  'zhtw',
-  'pt',
-  'vi',
-]
+export const supportedLanguages = ['zh', 'en']
 
 export const FALLBACK_LANGUAGE = 'zh'
 const LANGUAGE_STORAGE_KEY = 'verge-language'
@@ -27,12 +11,14 @@ const normalizeLanguage = (language?: string) =>
 
 // Aliases whose catalog differs from the base tag, as in clash-verge-i18n.
 const languageAliases = new Map([
-  ['ja', 'jp'],
-  ['zh-tw', 'zhtw'],
-  ['zh-hk', 'zhtw'],
-  ['zh-hant', 'zhtw'],
-  ['zh-mo', 'zhtw'],
-  ['zh-cht', 'zhtw'],
+  ['zh-cn', 'zh'],
+  ['zh-hans', 'zh'],
+  ['zh-sg', 'zh'],
+  ['zh-tw', 'zh'],
+  ['zh-hk', 'zh'],
+  ['zh-hant', 'zh'],
+  ['zh-mo', 'zh'],
+  ['zh-cht', 'zh'],
 ])
 const maxLanguageTagLength = Math.max(
   ...[...supportedLanguages, ...languageAliases.keys()].map(
