@@ -142,6 +142,46 @@ jobs:
           tauriScript: pnpm
           args: --target ${{ matrix.target }} -b ${{ matrix.bundle }}
 
+      - name: Package Portable Archive (Windows)
+        if: matrix.os == 'windows-latest' && github.event.inputs[matrix.input] == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = '${{ matrix.target }}'
+          $arch = if ($target -like 'aarch64-*') { 'arm64' } else { 'x64' }
+          $tauriConf = Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
+          $version = $tauriConf.version
+          $bundleRoot = "target/$target/release/bundle/portable"
+          $stageDir = Join-Path $bundleRoot 'Clash 3D'
+          $configDir = Join-Path $stageDir '.config'
+
+          if (Test-Path $bundleRoot) {
+            Remove-Item -Recurse -Force $bundleRoot
+          }
+          New-Item -ItemType Directory -Path $configDir -Force | Out-Null
+
+          Copy-Item "target/$target/release/clash-verge.exe" (Join-Path $stageDir 'Clash 3D.exe')
+          Copy-Item "src-tauri/sidecar/verge-mihomo-$target.exe" (Join-Path $stageDir 'verge-mihomo.exe')
+          Copy-Item -Recurse -Force 'src-tauri/resources' (Join-Path $stageDir 'resources')
+          New-Item -ItemType File -Path (Join-Path $configDir 'PORTABLE') -Force | Out-Null
+
+          $zipPath = Join-Path (Resolve-Path $bundleRoot).Path "Clash.3D_${version}_${arch}_portable.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            (Resolve-Path $stageDir).Path,
+            $zipPath,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $true
+          )
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            Write-Host "Portable archive entries ($($archive.Entries.Count)):"
+            $archive.Entries | ForEach-Object { Write-Host "  $($_.FullName)" }
+          } finally {
+            $archive.Dispose()
+          }
+          Get-Item $zipPath
+
       - name: Upload Artifacts (macOS)
         if: matrix.os == 'macos-latest' && github.event.inputs[matrix.input] == 'true'
         uses: actions/upload-artifact@v7
@@ -150,12 +190,20 @@ jobs:
           path: target/${{ matrix.target }}/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
-      - name: Upload Artifacts (Windows)
+      - name: Upload Artifacts (Windows Installer)
         if: matrix.os == 'windows-latest' && github.event.inputs[matrix.input] == 'true'
         uses: actions/upload-artifact@v7
         with:
           archive: false
           path: target/${{ matrix.target }}/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+      - name: Upload Artifacts (Windows Portable)
+        if: matrix.os == 'windows-latest' && github.event.inputs[matrix.input] == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: target/${{ matrix.target }}/release/bundle/portable/*.zip
           if-no-files-found: error
 
       - name: Upload Artifacts (Linux)

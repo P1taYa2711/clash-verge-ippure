@@ -5,6 +5,7 @@ use clash_verge_logging::{Type, logging};
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 use tauri::Manager as _;
 
@@ -24,8 +25,47 @@ pub static PROFILE_YAML: &str = "profiles.yaml";
 /// Marks that the one-shot raise of too-short auto-update intervals has already run.
 pub static UPDATE_INTERVAL_MIGRATED: &str = ".update-interval-migrated";
 
-/// Uses the same platform data resolver as Tauri, including before its handle exists.
+const PORTABLE_MARKER: &str = "PORTABLE";
+const PORTABLE_CONFIG_DIR: &str = ".config";
+
+static PORTABLE_HOME_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+fn resolve_portable_home_dir(exe_dir: &Path) -> Option<PathBuf> {
+    let config_dir = exe_dir.join(PORTABLE_CONFIG_DIR);
+    if config_dir.join(PORTABLE_MARKER).exists() || exe_dir.join(PORTABLE_MARKER).exists() {
+        Some(config_dir)
+    } else {
+        None
+    }
+}
+
+fn portable_home_dir() -> Option<&'static Path> {
+    PORTABLE_HOME_DIR
+        .get_or_init(|| {
+            let exe = std::env::current_exe().ok()?;
+            let exe_dir = exe.parent()?;
+            let config_dir = resolve_portable_home_dir(exe_dir)?;
+            let _ = fs::create_dir_all(&config_dir);
+            Some(config_dir)
+        })
+        .as_deref()
+}
+
+#[cfg(windows)]
+pub fn is_portable_mode() -> bool {
+    portable_home_dir().is_some()
+}
+
+#[cfg(windows)]
+pub fn portable_webview_data_dir() -> Option<PathBuf> {
+    portable_home_dir().map(|dir| dir.join("webview2"))
+}
+
+/// Uses portable `.config` beside the executable when present, otherwise Tauri's standard platform data root.
 pub fn app_home_dir() -> Result<PathBuf> {
+    if let Some(portable_dir) = portable_home_dir() {
+        return Ok(portable_dir.to_path_buf());
+    }
     ::dirs::data_dir()
         .map(|root| root.join(APP_ID))
         .ok_or_else(|| anyhow::anyhow!("Failed to get the app home directory"))
@@ -83,6 +123,8 @@ pub fn clash_core_path(core: &str) -> Result<PathBuf> {
     let name = format!("{core}{}", std::env::consts::EXE_SUFFIX);
     if core == crate::config::IVerge::BUNDLED_CLASH_CORE {
         Ok(tauri::utils::platform::external_bin_dir()?.join(name))
+    } else if let Some(portable_dir) = portable_home_dir() {
+        Ok(portable_dir.join("cores").join(name))
     } else {
         ::dirs::data_dir()
             .map(|root| root.join(format!("{APP_ID}-cores")).join(name))
@@ -386,5 +428,31 @@ mod windows_pipe_name_tests {
             sidecar_pipe_name(&identity, true),
             format!(r"\\.\pipe\verge-mihomo-sidecar-dev-{owner_key}")
         );
+    }
+}
+
+#[cfg(test)]
+mod portable_mode_tests {
+    use super::resolve_portable_home_dir;
+    use std::fs;
+
+    #[test]
+    fn resolves_portable_dir_when_marker_exists_in_config_or_root() {
+        let base = std::env::temp_dir().join(format!("clash-3d-portable-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        assert!(resolve_portable_home_dir(&base).is_none());
+
+        let config_dir = base.join(".config");
+        fs::create_dir_all(&config_dir).unwrap();
+        fs::write(config_dir.join("PORTABLE"), b"").unwrap();
+        assert_eq!(resolve_portable_home_dir(&base), Some(config_dir.clone()));
+
+        fs::remove_dir_all(&config_dir).unwrap();
+        fs::write(base.join("PORTABLE"), b"").unwrap();
+        assert_eq!(resolve_portable_home_dir(&base), Some(config_dir));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

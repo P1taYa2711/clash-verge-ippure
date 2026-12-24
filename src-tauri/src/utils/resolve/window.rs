@@ -81,7 +81,7 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
         "main", /* the unique window label */
         tauri::WebviewUrl::App(start_page.into()),
     )
-    .title("Clash Verge")
+    .title("Clash 3D")
     .center()
     .decorations(DEFAULT_DECORATIONS)
     .fullscreen(false)
@@ -98,6 +98,20 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
         logging_error!(Type::Window, window.show());
         logging_error!(Type::Window, window.set_focus());
     });
+
+    #[cfg(windows)]
+    if let Some(webview_dir) = crate::utils::dirs::portable_webview_data_dir() {
+        if let Err(err) = std::fs::create_dir_all(&webview_dir) {
+            clash_verge_logging::logging!(
+                warn,
+                Type::Window,
+                "Failed to create portable WebView2 data directory {}: {err}",
+                webview_dir.display()
+            );
+        } else {
+            builder = builder.data_directory(webview_dir);
+        }
+    }
 
     if let Some(theme) = resolved_theme {
         builder = builder.theme(Some(theme));
