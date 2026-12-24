@@ -25,7 +25,6 @@ export interface IpInfo {
 }
 
 export const IPPURE_API_URL = 'https://my.ippure.com/v1/info'
-export const IPPURE_WEB_URL = 'https://ippure.com/'
 
 export const classifyFraudScore = (
   rawScore: unknown,

@@ -16,7 +16,7 @@ async fn create_client() -> Result<Client, String> {
     Client::builder()
         .use_rustls_tls()
         .http1_only()
-        .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
         .danger_accept_invalid_certs(true)
         .danger_accept_invalid_hostnames(true)
         .tcp_keepalive(Duration::from_secs(60))
@@ -41,4 +41,11 @@ pub async fn check_media_unlock(on_complete: Channel<UnlockItem>) -> Result<Vec<
 pub async fn check_media_unlock_item(name: String) -> Result<UnlockItem, String> {
     let client = create_client().await?;
     clash_verge_media_unlock::check_media_unlock_item(&client, &name).await
+}
+
+#[command]
+#[specta::specta]
+pub async fn check_custom_unlock_item(name: String, url: String) -> Result<UnlockItem, String> {
+    let client = create_client().await?;
+    clash_verge_media_unlock::check_custom_unlock_item(&client, &name, &url).await
 }

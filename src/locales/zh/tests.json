@@ -48,7 +48,17 @@
   "unlock": {
     "page": {
       "actions": {
+        "add": "添加",
         "testing": "测试中..."
+      },
+      "customModal": {
+        "title": "添加测试目标",
+        "namePlaceholder": "例如：GitHub",
+        "urlPlaceholder": "例如：https://github.com",
+        "errors": {
+          "duplicateName": "该测试目标名称已存在",
+          "invalidUrl": "请输入有效的 HTTP/HTTPS 网址"
+        }
       },
       "empty": "暂无解锁测试项目",
       "messages": {

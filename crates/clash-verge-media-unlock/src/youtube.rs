@@ -1,45 +1,49 @@
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, StatusCode, header::COOKIE};
 
 use crate::utils::extract_quoted_field;
 
 use super::UnlockItem;
 
-pub(crate) const YOUTUBE_PREMIUM_NAME: &str = "YouTube Premium";
+pub(crate) const YOUTUBE_NAME: &str = "YouTube";
+const YOUTUBE_URL: &str = "https://www.youtube.com/?hl=en";
+const CONSENT_COOKIE: &str = "SOCS=CAI; CONSENT=YES+cb.20210328-17-p0.en+FX+999";
 
-pub(super) async fn check_youtube_premium(client: &Client) -> UnlockItem {
-    let Ok(response) = client.get("https://www.youtube.com/premium?hl=en").send().await else {
-        return UnlockItem::checked(YOUTUBE_PREMIUM_NAME, "Failed", None);
+pub(super) async fn check_youtube(client: &Client) -> UnlockItem {
+    let Ok(response) = client.get(YOUTUBE_URL).header(COOKIE, CONSENT_COOKIE).send().await else {
+        return UnlockItem::checked(YOUTUBE_NAME, "Failed", None);
     };
 
     let status = response.status();
-
     let Ok(body) = response.text().await else {
-        return UnlockItem::checked(YOUTUBE_PREMIUM_NAME, "Failed", None);
+        return UnlockItem::checked(YOUTUBE_NAME, "Failed", None);
     };
 
     let region = extract_region(&body).map(|code| UnlockItem::region_label(&code));
 
-    UnlockItem::checked(YOUTUBE_PREMIUM_NAME, determine_status(status, &body), region)
+    UnlockItem::checked(YOUTUBE_NAME, determine_status(status, &body), region)
 }
 
-fn determine_status(status: StatusCode, body: &str) -> &'static str {
-    let body = body.to_ascii_lowercase();
+pub(crate) fn determine_status(status: StatusCode, body: &str) -> &'static str {
+    let lower = body.to_ascii_lowercase();
 
-    if [
-        "youtube premium is not available in your country",
-        "premium is not available in your country",
-        "premium is not available in your region",
+    if matches!(
+        status,
+        StatusCode::FORBIDDEN | StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS
+    ) || [
+        "youtube is not available in your country",
+        "not available in your country",
+        "not available in your region",
     ]
     .iter()
-    .any(|text| body.contains(text))
+    .any(|text| lower.contains(text))
     {
         return "No";
     }
 
     if status.is_success()
-        && ["youtube premium", "ad-free", r#""browseid":"spunlimited""#]
+        && ["youtube", "ytcfg", "ytinitialdata"]
             .iter()
-            .any(|text| body.contains(text))
+            .any(|text| lower.contains(text))
     {
         "Yes"
     } else {

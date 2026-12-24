@@ -72,6 +72,9 @@
     },
     "ipInfo": {
       "title": "IP Information",
+      "actions": {
+        "moreInfo": "More Info"
+      },
       "labels": {
         "ip": "IP",
         "asn": "ASN",
@@ -82,6 +85,13 @@
         "autoRefresh": "Auto refresh",
         "unknown": "Unknown"
       },
+      "moreInfo": {
+        "title": "More Info",
+        "country": "Country",
+        "coordinates": "Coordinates",
+        "provider": "Provider",
+        "fallbackProvider": "Fallback IP Service"
+      },
       "errors": {
         "load": "Failed to get IP info",
         "loadWithDetails": "Failed to get IP info: {{message}}",
@@ -89,7 +99,7 @@
       },
       "purity": {
         "title": "IP Purity",
-        "openWeb": "View full report on IPPure",
+        "level": "Purity",
         "scoreSummary": "Purity {{purity}}% · Risk {{risk}}",
         "ipType": "Type",
         "ipSource": "Source",

@@ -48,7 +48,17 @@
   "unlock": {
     "page": {
       "actions": {
+        "add": "Add",
         "testing": "Testing..."
+      },
+      "customModal": {
+        "title": "Add Test Target",
+        "namePlaceholder": "e.g. GitHub",
+        "urlPlaceholder": "e.g. https://github.com",
+        "errors": {
+          "duplicateName": "A test target with this name already exists",
+          "invalidUrl": "Enter a valid HTTP/HTTPS URL"
+        }
       },
       "empty": "No unlock test items",
       "messages": {

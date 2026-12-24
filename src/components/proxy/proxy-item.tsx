@@ -20,6 +20,7 @@ import {
   type ProxyGroupView,
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
+import { extractNodeFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
 
 interface Props {
   group: ProxyGroupView
@@ -54,6 +55,7 @@ export const ProxyItem = (props: Props) => {
   const details = memberDetails(member)
   const unresolved = member.kind === 'unresolved'
   const name = member.ref.name
+  const { flag, displayName } = extractNodeFlag(name)
   const type = unresolved ? member.ref.reason : (details?.type ?? '')
   const now = member.kind === 'group' ? member.group.now : undefined
 
@@ -103,14 +105,31 @@ export const ProxyItem = (props: Props) => {
             <>
               <Box
                 sx={{
-                  display: 'inline-block',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 0.75,
                   marginRight: '8px',
                   fontSize: '14px',
                   color: 'text.primary',
                 }}
               >
-                {name}
-                {showType && now && ` - ${now}`}
+                {flag && (
+                  <Box
+                    component="span"
+                    aria-hidden="true"
+                    sx={{
+                      fontSize: '15px',
+                      lineHeight: 1,
+                      fontFamily: FLAG_EMOJI_FONT_FAMILY,
+                    }}
+                  >
+                    {flag}
+                  </Box>
+                )}
+                <span>
+                  {displayName}
+                  {showType && now && ` - ${now}`}
+                </span>
               </Box>
               {showType && <TypeBox>{type}</TypeBox>}
               {!unresolved && showType && details?.udp && (

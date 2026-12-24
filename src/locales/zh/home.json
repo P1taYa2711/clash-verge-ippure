@@ -72,6 +72,9 @@
     },
     "ipInfo": {
       "title": "IP 信息",
+      "actions": {
+        "moreInfo": "更多信息"
+      },
       "labels": {
         "ip": "IP",
         "asn": "自治域",
@@ -82,6 +85,13 @@
         "autoRefresh": "自动刷新",
         "unknown": "未知"
       },
+      "moreInfo": {
+        "title": "更多信息",
+        "country": "国家/地区",
+        "coordinates": "经纬度",
+        "provider": "检测源",
+        "fallbackProvider": "基础 IP 检测"
+      },
       "errors": {
         "load": "获取 IP 信息失败",
         "loadWithDetails": "获取 IP 信息失败：{{message}}",
@@ -89,7 +99,7 @@
       },
       "purity": {
         "title": "IP 纯净度",
-        "openWeb": "在 IPPure 网站查看完整报告",
+        "level": "纯净程度",
         "scoreSummary": "纯净度 {{purity}}% · 风险分 {{risk}}",
         "ipType": "类型",
         "ipSource": "来源",

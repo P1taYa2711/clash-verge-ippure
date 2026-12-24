@@ -1,6 +1,6 @@
 import {
   LocationOnOutlined,
-  OpenInNewOutlined,
+  MoreHorizOutlined,
   RefreshOutlined,
   ShieldOutlined,
   VisibilityOffOutlined,
@@ -9,7 +9,7 @@ import {
 import {
   Box,
   Button,
-  Chip,
+  Divider,
   FormControlLabel,
   IconButton,
   LinearProgress,
@@ -19,7 +19,6 @@ import {
   Typography,
 } from '@mui/material'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { openUrl } from '@tauri-apps/plugin-opener'
 import {
   forwardRef,
   memo,
@@ -31,11 +30,11 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { BaseDialog } from '@/components/base'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { getIpInfo, type IpPurityLevel } from '@/services/api'
-import { IPPURE_WEB_URL } from '@/services/ip-purity'
 import { useQuery } from '@/services/query-client'
-import getSystem from '@/utils/get-system'
+import { countryCodeToFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
 
 import { EnhancedCard } from './enhanced-card'
 
@@ -43,15 +42,12 @@ const IP_REFRESH_SECONDS = 300
 const COUNTDOWN_TICK_INTERVAL = 5_000
 const IP_INFO_CACHE_KEY = 'cv_ip_info_cache'
 
-const PURITY_COLOR_MAP: Record<
-  IpPurityLevel,
-  'success' | 'info' | 'warning' | 'error' | 'default'
-> = {
-  pure: 'success',
-  low: 'info',
-  medium: 'warning',
-  high: 'error',
-  unknown: 'default',
+const PURITY_TEXT_COLOR_MAP: Record<IpPurityLevel, string> = {
+  pure: 'success.main',
+  low: 'info.main',
+  medium: 'warning.main',
+  high: 'error.main',
+  unknown: 'text.secondary',
 }
 
 const PURITY_PROGRESS_COLOR_MAP: Record<
@@ -65,39 +61,53 @@ const PURITY_PROGRESS_COLOR_MAP: Record<
   unknown: 'inherit',
 }
 
-const InfoItem = memo(({ label, value }: { label: string; value?: string }) => (
-  <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
-    <Typography
-      variant="body2"
-      color="text.secondary"
-      sx={{ minWidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
-    >
-      {label}:
-    </Typography>
-    <Typography
-      variant="body2"
-      sx={{
-        ml: 0.5,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        wordBreak: 'break-word',
-        whiteSpace: 'normal',
-        flexGrow: 1,
-      }}
-    >
-      {value || 'Unknown'}
-    </Typography>
-  </Box>
-))
-
-const getCountryFlag = (countryCode: string | undefined) => {
-  if (!countryCode) return ''
-  const codePoints = countryCode
-    .toUpperCase()
-    .split('')
-    .map((char) => 127397 + char.charCodeAt(0))
-  return String.fromCodePoint(...codePoints)
-}
+const InfoItem = memo(
+  ({
+    label,
+    value,
+    fallback = 'Unknown',
+    valueColor,
+    valueWeight,
+    labelMinWidth = 60,
+  }: {
+    label: string
+    value?: string
+    fallback?: string
+    valueColor?: string
+    valueWeight?: number | string
+    labelMinWidth?: number
+  }) => (
+    <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{
+          minWidth: labelMinWidth,
+          mr: 0.5,
+          flexShrink: 0,
+          textAlign: 'right',
+        }}
+      >
+        {label}:
+      </Typography>
+      <Typography
+        variant="body2"
+        sx={{
+          ml: 0.5,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          wordBreak: 'break-word',
+          whiteSpace: 'normal',
+          flexGrow: 1,
+          ...(valueColor ? { color: valueColor } : {}),
+          ...(valueWeight ? { fontWeight: valueWeight } : {}),
+        }}
+      >
+        {value || fallback}
+      </Typography>
+    </Box>
+  ),
+)
 
 type CountDownState =
   | {
@@ -108,10 +118,15 @@ type CountDownState =
       type: 'revalidating'
     }
 
-const IPInfoCardContainer = forwardRef<HTMLElement, React.PropsWithChildren>(
-  ({ children }, ref) => {
+interface IPInfoCardContainerProps extends React.PropsWithChildren {
+  canOpenMoreInfo: boolean
+  onOpenMoreInfo: () => void
+  onRefresh: () => void
+}
+
+const IPInfoCardContainer = forwardRef<HTMLElement, IPInfoCardContainerProps>(
+  ({ children, canOpenMoreInfo, onOpenMoreInfo, onRefresh }, ref) => {
     const { t } = useTranslation()
-    const { refetch: mutate } = useIPInfo()
 
     return (
       <EnhancedCard
@@ -121,19 +136,27 @@ const IPInfoCardContainer = forwardRef<HTMLElement, React.PropsWithChildren>(
         ref={ref}
         action={
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            <Tooltip title={t('home.components.ipInfo.purity.openWeb')}>
+            <Tooltip title={t('home.components.ipInfo.actions.moreInfo')} arrow>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label={t('home.components.ipInfo.actions.moreInfo')}
+                  disabled={!canOpenMoreInfo}
+                  onClick={onOpenMoreInfo}
+                >
+                  <MoreHorizOutlined fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={t('shared.actions.refresh')} arrow>
               <IconButton
                 size="small"
-                onClick={() => {
-                  void openUrl(IPPURE_WEB_URL)
-                }}
+                aria-label={t('shared.actions.refresh')}
+                onClick={onRefresh}
               >
-                <OpenInNewOutlined fontSize="small" />
+                <RefreshOutlined />
               </IconButton>
             </Tooltip>
-            <IconButton size="small" onClick={() => mutate()}>
-              <RefreshOutlined />
-            </IconButton>
           </Box>
         }
       >
@@ -146,6 +169,7 @@ const IPInfoCardContainer = forwardRef<HTMLElement, React.PropsWithChildren>(
 export const IpInfoCard = () => {
   const { t } = useTranslation()
   const [showIp, setShowIp] = useState(false)
+  const [moreInfoOpen, setMoreInfoOpen] = useState(false)
   const [autoRefresh, setAutoRefresh] = useLocalStorage(
     'ip-info-auto-refresh',
     true,
@@ -213,11 +237,13 @@ export const IpInfoCard = () => {
 
     let timer: number | null = null
 
+    // Prefer DOM intersection state; Tauri visibility is unreliable on some platforms.
     if (hasIntersected) {
       timer = window.setInterval(onCountdownTick, COUNTDOWN_TICK_INTERVAL)
     }
 
     document.addEventListener('visibilitychange', onVisibilityChange)
+    // Best-effort power saving; see https://github.com/tauri-apps/tauri/issues/10592.
     function onVisibilityChange() {
       if (document.hidden) {
         if (timer != null) {
@@ -239,6 +265,19 @@ export const IpInfoCard = () => {
     setShowIp((prev) => !prev)
   }, [])
 
+  const handleOpenMoreInfo = useCallback(() => {
+    setMoreInfoOpen(true)
+  }, [])
+
+  const handleCloseMoreInfo = useCallback(() => {
+    setMoreInfoOpen(false)
+  }, [])
+
+  const handleRefresh = useCallback(() => {
+    void mutate()
+  }, [mutate])
+
+  const unknownLabel = t('home.components.ipInfo.labels.unknown')
   const purity = ipInfo?.purity
   const riskLevel: IpPurityLevel = purity?.riskLevel ?? 'unknown'
   const riskLevelLabel = t(
@@ -249,13 +288,31 @@ export const IpInfoCard = () => {
       ? t('home.components.ipInfo.purity.residential')
       : purity?.isResidential === false
         ? t('home.components.ipInfo.purity.datacenter')
-        : t('home.components.ipInfo.labels.unknown')
+        : unknownLabel
   const ipSourceLabel =
     purity?.isBroadcast === true
       ? t('home.components.ipInfo.purity.broadcast')
       : purity?.isBroadcast === false
         ? t('home.components.ipInfo.purity.native')
-        : t('home.components.ipInfo.labels.unknown')
+        : unknownLabel
+  const ipTypeColor =
+    purity?.isResidential === true
+      ? 'success.main'
+      : purity?.isResidential === false
+        ? 'warning.main'
+        : 'text.secondary'
+  const ipSourceColor =
+    purity?.isBroadcast === false
+      ? 'success.main'
+      : purity?.isBroadcast === true
+        ? 'warning.main'
+        : 'text.secondary'
+
+  const locationText = [ipInfo?.city, ipInfo?.region].filter(Boolean).join(', ')
+  const coordinatesText =
+    ipInfo?.longitude != null && ipInfo?.latitude != null
+      ? `${ipInfo.longitude.toFixed(2)}, ${ipInfo.latitude.toFixed(2)}`
+      : 'N/A'
 
   let mainElement: React.ReactElement
 
@@ -287,7 +344,7 @@ export const IpInfoCard = () => {
               ? error.message
               : t('home.components.ipInfo.errors.load')}
           </Typography>
-          <Button onClick={() => mutate()} sx={{ mt: 2 }}>
+          <Button onClick={handleRefresh} sx={{ mt: 2 }}>
             {t('shared.actions.retry')}
           </Button>
         </Box>
@@ -302,9 +359,10 @@ export const IpInfoCard = () => {
               flexDirection: 'row',
               flex: 1,
               overflow: 'hidden',
+              gap: 1,
             }}
           >
-            <Box sx={{ width: '40%', overflow: 'hidden' }}>
+            <Box sx={{ width: '44%', overflow: 'hidden' }}>
               <Box
                 sx={{
                   display: 'flex',
@@ -322,13 +380,10 @@ export const IpInfoCard = () => {
                     width: 28,
                     textAlign: 'center',
                     flexShrink: 0,
-                    fontFamily:
-                      getSystem() === 'windows'
-                        ? '"twemoji mozilla", sans-serif'
-                        : 'sans-serif',
+                    fontFamily: FLAG_EMOJI_FONT_FAMILY,
                   }}
                 >
-                  {getCountryFlag(ipInfo?.country_code)}
+                  {countryCodeToFlag(ipInfo?.country_code)}
                 </Box>
                 <Typography
                   variant="subtitle1"
@@ -340,8 +395,7 @@ export const IpInfoCard = () => {
                     maxWidth: '100%',
                   }}
                 >
-                  {ipInfo?.country ||
-                    t('home.components.ipInfo.labels.unknown')}
+                  {ipInfo?.country || unknownLabel}
                 </Typography>
               </Box>
 
@@ -387,32 +441,47 @@ export const IpInfoCard = () => {
               <InfoItem
                 label={t('home.components.ipInfo.labels.asn')}
                 value={ipInfo?.asn ? `AS${ipInfo.asn}` : 'N/A'}
+                fallback="N/A"
               />
             </Box>
 
-            <Box sx={{ width: '60%', overflow: 'auto' }}>
+            <Box
+              sx={{
+                width: '56%',
+                overflow: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+              }}
+            >
               <InfoItem
-                label={t('home.components.ipInfo.labels.isp')}
-                value={ipInfo?.organization}
+                label={t('home.components.ipInfo.purity.level')}
+                value={purity ? riskLevelLabel : unknownLabel}
+                fallback={unknownLabel}
+                valueColor={PURITY_TEXT_COLOR_MAP[riskLevel]}
+                valueWeight={600}
+                labelMinWidth={68}
               />
               <InfoItem
-                label={t('home.components.ipInfo.labels.org')}
-                value={ipInfo?.asn_organization}
+                label={t('home.components.ipInfo.purity.ipType')}
+                value={ipTypeLabel}
+                fallback={unknownLabel}
+                valueColor={ipTypeColor}
+                valueWeight={500}
+                labelMinWidth={68}
               />
               <InfoItem
-                label={t('home.components.ipInfo.labels.location')}
-                value={[ipInfo?.city, ipInfo?.region]
-                  .filter(Boolean)
-                  .join(', ')}
-              />
-              <InfoItem
-                label={t('home.components.ipInfo.labels.timezone')}
-                value={ipInfo?.timezone}
+                label={t('home.components.ipInfo.purity.ipSource')}
+                value={ipSourceLabel}
+                fallback={unknownLabel}
+                valueColor={ipSourceColor}
+                valueWeight={500}
+                labelMinWidth={68}
               />
             </Box>
           </Box>
 
-          {/* IPPure 纯净度与来源属性面板 */}
+          {/* IPPure purity progress bar (percentage and risk score above the bar) */}
           <Box
             sx={{
               mt: 1,
@@ -439,13 +508,6 @@ export const IpInfoCard = () => {
                     <Typography variant="caption" color="text.secondary">
                       {t('home.components.ipInfo.purity.title')}
                     </Typography>
-                    <Chip
-                      size="small"
-                      label={riskLevelLabel}
-                      color={PURITY_COLOR_MAP[riskLevel]}
-                      variant="outlined"
-                      sx={{ height: 20, fontSize: '0.7rem' }}
-                    />
                   </Box>
                   <Typography
                     variant="caption"
@@ -456,7 +518,7 @@ export const IpInfoCard = () => {
                           purity: purity.purityScore,
                           risk: purity.fraudScore,
                         })
-                      : t('home.components.ipInfo.labels.unknown')}
+                      : unknownLabel}
                   </Typography>
                 </Box>
 
@@ -465,51 +527,9 @@ export const IpInfoCard = () => {
                     variant="determinate"
                     value={purity.purityScore}
                     color={PURITY_PROGRESS_COLOR_MAP[riskLevel]}
-                    sx={{ height: 5, borderRadius: 999 }}
+                    sx={{ height: 6, borderRadius: 999 }}
                   />
                 )}
-
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 0.5,
-                  }}
-                >
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    color={
-                      purity.isResidential === true
-                        ? 'success'
-                        : purity.isResidential === false
-                          ? 'warning'
-                          : 'default'
-                    }
-                    label={`${t('home.components.ipInfo.purity.ipType')}: ${ipTypeLabel}`}
-                    sx={{ height: 20, fontSize: '0.68rem' }}
-                  />
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    color={
-                      purity.isBroadcast === false
-                        ? 'success'
-                        : purity.isBroadcast === true
-                          ? 'warning'
-                          : 'default'
-                    }
-                    label={`${t('home.components.ipInfo.purity.ipSource')}: ${ipSourceLabel}`}
-                    sx={{ height: 20, fontSize: '0.68rem' }}
-                  />
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={purity.provider}
-                    sx={{ height: 20, fontSize: '0.68rem', ml: 'auto' }}
-                  />
-                </Box>
               </Box>
             ) : (
               <Typography variant="caption" color="text.secondary">
@@ -558,7 +578,7 @@ export const IpInfoCard = () => {
                 whiteSpace: 'nowrap',
               }}
             >
-              {`${ipInfo?.country_code ?? 'N/A'}, ${ipInfo?.longitude?.toFixed(2) ?? 'N/A'}, ${ipInfo?.latitude?.toFixed(2) ?? 'N/A'}`}
+              {`${ipInfo?.country_code ?? 'N/A'}, ${coordinatesText}`}
             </Typography>
           </Box>
         </Box>
@@ -566,7 +586,87 @@ export const IpInfoCard = () => {
   }
 
   return (
-    <IPInfoCardContainer ref={containerRef}>{mainElement}</IPInfoCardContainer>
+    <>
+      <IPInfoCardContainer
+        ref={containerRef}
+        canOpenMoreInfo={!isLoading && Boolean(ipInfo)}
+        onOpenMoreInfo={handleOpenMoreInfo}
+        onRefresh={handleRefresh}
+      >
+        {mainElement}
+      </IPInfoCardContainer>
+
+      <BaseDialog
+        open={moreInfoOpen}
+        title={t('home.components.ipInfo.moreInfo.title')}
+        contentSx={{ width: 420, maxWidth: '100%', pt: 1 }}
+        disableCancel
+        okBtn={t('shared.actions.close')}
+        onOk={handleCloseMoreInfo}
+        onClose={handleCloseMoreInfo}
+      >
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <InfoItem
+            label={t('home.components.ipInfo.labels.isp')}
+            value={ipInfo?.organization}
+            fallback={unknownLabel}
+            labelMinWidth={84}
+          />
+          <InfoItem
+            label={t('home.components.ipInfo.labels.org')}
+            value={ipInfo?.asn_organization}
+            fallback={unknownLabel}
+            labelMinWidth={84}
+          />
+          <InfoItem
+            label={t('home.components.ipInfo.labels.location')}
+            value={locationText}
+            fallback={unknownLabel}
+            labelMinWidth={84}
+          />
+          <InfoItem
+            label={t('home.components.ipInfo.labels.timezone')}
+            value={ipInfo?.timezone}
+            fallback={unknownLabel}
+            labelMinWidth={84}
+          />
+
+          <Divider sx={{ my: 0.75 }} />
+
+          <InfoItem
+            label={t('home.components.ipInfo.moreInfo.country')}
+            value={
+              ipInfo?.country
+                ? `${ipInfo.country}${ipInfo.country_code ? ` (${ipInfo.country_code})` : ''}`
+                : undefined
+            }
+            fallback={unknownLabel}
+            labelMinWidth={84}
+          />
+          <InfoItem
+            label={t('home.components.ipInfo.labels.asn')}
+            value={ipInfo?.asn ? `AS${ipInfo.asn}` : 'N/A'}
+            fallback="N/A"
+            labelMinWidth={84}
+          />
+          <InfoItem
+            label={t('home.components.ipInfo.moreInfo.coordinates')}
+            value={coordinatesText}
+            fallback="N/A"
+            labelMinWidth={84}
+          />
+          <InfoItem
+            label={t('home.components.ipInfo.moreInfo.provider')}
+            value={
+              purity?.provider ??
+              t('home.components.ipInfo.moreInfo.fallbackProvider')
+            }
+            fallback={unknownLabel}
+            labelMinWidth={84}
+          />
+        </Box>
+      </BaseDialog>
+    </>
   )
 }
 

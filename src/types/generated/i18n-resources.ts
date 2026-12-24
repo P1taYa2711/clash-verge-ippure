@@ -129,6 +129,9 @@ export interface TranslationResources {
           title: string
         }
         ipInfo: {
+          actions: {
+            moreInfo: string
+          }
           errors: {
             load: string
             loadWithDetails: string
@@ -144,11 +147,19 @@ export interface TranslationResources {
             timezone: string
             unknown: string
           }
+          moreInfo: {
+            coordinates: string
+            country: string
+            fallbackProvider: string
+            provider: string
+            title: string
+          }
           purity: {
             broadcast: string
             datacenter: string
             ipSource: string
             ipType: string
+            level: string
             levels: {
               high: string
               low: string
@@ -157,7 +168,6 @@ export interface TranslationResources {
               unknown: string
             }
             native: string
-            openWeb: string
             residential: string
             scoreSummary: string
             title: string
@@ -1673,7 +1683,17 @@ export interface TranslationResources {
       unlock: {
         page: {
           actions: {
+            add: string
             testing: string
+          }
+          customModal: {
+            errors: {
+              duplicateName: string
+              invalidUrl: string
+            }
+            namePlaceholder: string
+            title: string
+            urlPlaceholder: string
           }
           empty: string
           messages: {

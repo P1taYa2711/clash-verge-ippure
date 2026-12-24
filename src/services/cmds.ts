@@ -512,3 +512,7 @@ export async function checkMediaUnlock(onComplete: Channel<UnlockItem>) {
 export async function checkMediaUnlockItem(name: string) {
   return commands.checkMediaUnlockItem(name)
 }
+
+export async function checkCustomUnlockItem(name: string, url: string) {
+  return commands.checkCustomUnlockItem(name, url)
+}

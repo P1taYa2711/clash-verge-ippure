@@ -34,6 +34,7 @@ import {
   type ProxyGroupView,
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
+import { extractNodeFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
 
 import { ProxyEmptyState } from './proxy-empty-state'
 import { resolveEmptyListReason } from './proxy-empty-state-model'
@@ -99,9 +100,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
 
   const activeGroup = useMemo(() => {
     if (!groups.length) return null
-    return (
-      groups.find((g) => g.name === selectedGroupName) ?? groups[0] ?? null
-    )
+    return groups.find((g) => g.name === selectedGroupName) ?? groups[0] ?? null
   }, [groups, selectedGroupName])
 
   const activeGroupDelays = activeGroup
@@ -458,7 +457,11 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                   </Box>
                   {isSelected && (
                     <ChevronRightRounded
-                      sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0 }}
+                      sx={{
+                        fontSize: 18,
+                        color: 'text.secondary',
+                        flexShrink: 0,
+                      }}
                     />
                   )}
                 </Box>
@@ -500,6 +503,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
           >
             {activeMembers.map(({ idx, member }, rowIdx) => {
               const name = getMemberName(member)
+              const { flag, displayName } = extractNodeFlag(name)
               const type = getMemberType(member)
               const isSelected = activeGroup.now === name
               const delay = getMemberDelay(
@@ -539,7 +543,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                     sx={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 1.25,
+                      gap: 1,
                       minWidth: 0,
                       flex: 1,
                     }}
@@ -555,10 +559,32 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                     >
                       {isSelected && (
                         <CheckRounded
-                          sx={{ fontSize: 17, color: theme.palette.mode === 'dark' ? '#60A5FA' : '#248A3D' }}
+                          sx={{
+                            fontSize: 17,
+                            color:
+                              theme.palette.mode === 'dark'
+                                ? '#60A5FA'
+                                : '#248A3D',
+                          }}
                         />
                       )}
                     </Box>
+                    {flag && (
+                      <Box
+                        component="span"
+                        aria-hidden="true"
+                        sx={{
+                          fontSize: '16px',
+                          lineHeight: 1,
+                          width: 20,
+                          textAlign: 'center',
+                          flexShrink: 0,
+                          fontFamily: FLAG_EMOJI_FONT_FAMILY,
+                        }}
+                      >
+                        {flag}
+                      </Box>
+                    )}
                     <Typography
                       variant="body2"
                       noWrap
@@ -569,7 +595,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                       }}
                       title={name}
                     >
-                      {name}
+                      {displayName}
                     </Typography>
                     {type && (
                       <Box

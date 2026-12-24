@@ -194,6 +194,11 @@ export const commands = {
     }),
   checkMediaUnlockItem: (name: string) =>
     __TAURI_INVOKE<UnlockItem_Serialize>('check_media_unlock_item', { name }),
+  checkCustomUnlockItem: (name: string, url: string) =>
+    __TAURI_INVOKE<UnlockItem_Serialize>('check_custom_unlock_item', {
+      name,
+      url,
+    }),
 }
 
 /* Types */
