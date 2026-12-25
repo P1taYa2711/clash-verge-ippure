@@ -1,3 +1,5 @@
+import { sanitizeLogValue } from './sanitize-sensitive'
+
 /**
  * Debug logging is enabled when:
  * - dev build (`import.meta.env.DEV`)
@@ -48,5 +50,5 @@ const isDebugLoggingEnabled = () =>
 
 export const debugLog = (...args: any[]) => {
   if (!isDebugLoggingEnabled()) return
-  console.log(...args)
+  console.log(...args.map((arg) => sanitizeLogValue(arg)))
 }

@@ -3,6 +3,7 @@ import i18n from 'i18next'
 import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 
 import { debugLog } from '@/utils/debug'
+import { sanitizeErrorMessage } from '@/utils/sanitize-sensitive'
 
 import { getRuntimeConfig } from './cmds'
 import {
@@ -11,14 +12,11 @@ import {
   hasCompletePurity,
   type IpInfo,
   type IpPurityMismatch,
-  IP_API_BASE,
-  IP_API_FIELDS,
   IPPURE_API_URL,
   IPQUERY_API_BASE,
   mergePurityInfo,
   mergeSameIpObservation,
   type ObservationMeta,
-  parseIpApiResponse,
   parseIpPureResponse,
   parseIpQueryResponse,
   RDAP_IP_API_BASE,
@@ -104,8 +102,10 @@ const JSON_REQUEST_HEADERS: Record<string, string> = {
 
 const MIN_REMAINING_MS_FOR_RETRY = 250
 
-const extractErrorMessage = (error: unknown): string | null =>
-  error instanceof Error ? `${error.name}: ${error.message}`.trim() : null
+const extractErrorMessage = (error: unknown): string | null => {
+  const sanitized = sanitizeErrorMessage(error)
+  return sanitized || null
+}
 
 const formatEndpointForError = (url: string): string => {
   try {
@@ -669,12 +669,12 @@ const enrichObservationScoreAndType = async (
   proxy: ProxyOption,
   budget: RequestBudget,
   meta: ObservationMeta,
-  queried: { ipQuery: boolean; ipApi: boolean },
+  ipQueryAlreadyTried: boolean,
 ): Promise<IpInfo> => {
   let current = observation
 
   const needsIpQuery =
-    !queried.ipQuery &&
+    !ipQueryAlreadyTried &&
     (current.purity.score.riskScore === null ||
       current.purity.networkType.value === 'unknown')
 
@@ -702,40 +702,6 @@ const enrichObservationScoreAndType = async (
     } catch (error) {
       if (isAbortLikeError(error)) throw error
       debugLog('IPQuery purity enrichment failed', error)
-    }
-  }
-
-  // IP-API never provides a numeric score, so only call it when networkType is still unknown.
-  const needsIpApi =
-    !queried.ipApi && current.purity.networkType.value === 'unknown'
-
-  if (needsIpApi && budget.canMakeRequest()) {
-    try {
-      const url = `${IP_API_BASE}/${encodeURIComponent(current.normalizedIp)}?fields=${IP_API_FIELDS}`
-      const rawData = await fetchJsonWithBudget(url, proxy, budget, 5000, 0)
-      if (
-        rawData &&
-        typeof rawData === 'object' &&
-        (rawData as Record<string, unknown>).status === 'success'
-      ) {
-        const rawIp = (rawData as Record<string, unknown>).query
-        const targetMismatch = verifySupplementTargetIp(
-          rawIp,
-          current.normalizedIp,
-          'IP-API',
-        )
-        if (targetMismatch) {
-          current = appendMismatch(current, targetMismatch)
-        } else {
-          const parsed = parseIpApiResponse(rawData, meta)
-          if (parsed) {
-            current = mergeSameIpObservation(current, parsed).merged
-          }
-        }
-      }
-    } catch (error) {
-      if (isAbortLikeError(error)) throw error
-      debugLog('IP-API purity enrichment failed', error)
     }
   }
 
@@ -838,7 +804,7 @@ const enrichObservation = async (
   proxy: ProxyOption,
   budget: RequestBudget,
   meta: ObservationMeta,
-  queried: { ipQuery: boolean; ipApi: boolean },
+  ipQueryAlreadyTried: boolean,
   allowRdapFallback: boolean,
 ): Promise<IpInfo> => {
   if (hasCompletePurity(observation.purity) || !budget.canMakeRequest()) {
@@ -846,17 +812,22 @@ const enrichObservation = async (
   }
 
   const needsScoreOrType =
-    (!queried.ipQuery &&
-      (observation.purity.score.riskScore === null ||
-        observation.purity.networkType.value === 'unknown')) ||
-    (!queried.ipApi && observation.purity.networkType.value === 'unknown')
+    !ipQueryAlreadyTried &&
+    (observation.purity.score.riskScore === null ||
+      observation.purity.networkType.value === 'unknown')
   const needsRegistration =
     observation.purity.registration.status === 'unknown' &&
     Boolean(observation.country_code)
 
   const [scoreTypeSettled, rirSettled] = await Promise.allSettled([
     needsScoreOrType
-      ? enrichObservationScoreAndType(observation, proxy, budget, meta, queried)
+      ? enrichObservationScoreAndType(
+          observation,
+          proxy,
+          budget,
+          meta,
+          ipQueryAlreadyTried,
+        )
       : Promise.resolve(observation),
     needsRegistration
       ? enrichObservationRegistration(
@@ -912,9 +883,9 @@ const buildCheckResult = (
   },
 })
 
-// Fetch current exit IP, geolocation, and provenance-tracked purity attributes.
-// Enforces proxy-only routing, same-IP merging, independent IPv6/IPv4 storage,
-// a 15-second round deadline, and a hard cap of 6 total HTTP requests.
+// Fetch current exit IP, geolocation, and provenance-tracked purity attributes
+// using HTTPS-only endpoints. Enforces proxy-only routing, same-IP merging,
+// independent IPv6/IPv4 storage, a 15s deadline, and <= 6 total HTTP requests.
 export const getIpInfo = async (
   options: GetIpInfoOptions = {},
 ): Promise<IpCheckResult> => {
@@ -937,14 +908,14 @@ export const getIpInfo = async (
   }
 
   let lastError: unknown = null
-  const queried = { ipQuery: false, ipApi: false }
+  let ipQueryAlreadyTried = false
   let primaryObservation: IpInfo | null = null
   let alternateObservation: IpInfo | null = null
 
   // 1. Primary: IPPure returns IP geolocation + fraudScore + residential/broadcast in one call.
   if (budget.canMakeRequest()) {
     try {
-      debugLog(`Trying IPPure purity API: ${IPPURE_API_URL}`)
+      debugLog('Trying IPPure purity API')
       const data = await fetchJsonWithBudget(
         IPPURE_API_URL,
         proxy,
@@ -956,7 +927,7 @@ export const getIpInfo = async (
       if (parsed) {
         primaryObservation = parsed
         if (hasCompletePurity(parsed.purity)) {
-          debugLog(`IPPure purity check succeeded: ${parsed.normalizedIp}`)
+          debugLog(`IPPure purity check succeeded (${parsed.family})`)
           return buildCheckResult(parsed, null, budget, context)
         }
 
@@ -964,7 +935,7 @@ export const getIpInfo = async (
         // and independently probe IPv4 so both families are saved separately.
         if (parsed.family === 'ipv6' && budget.canMakeRequest()) {
           debugLog(
-            `IPPure returned incomplete IPv6 (${parsed.normalizedIp}); probing IPv4 independently`,
+            'IPPure returned incomplete IPv6 observation; probing IPv4 independently',
           )
           const ipv4Service = IP_CHECK_SERVICES[0]
           try {
@@ -990,7 +961,9 @@ export const getIpInfo = async (
           }
         }
       } else {
-        lastError = new Error(`Invalid IPPure payload from ${IPPURE_API_URL}`)
+        lastError = new Error(
+          `Invalid IPPure payload from ${formatEndpointForError(IPPURE_API_URL)}`,
+        )
       }
     } catch (error) {
       if (isAbortLikeError(error)) throw error
@@ -999,10 +972,10 @@ export const getIpInfo = async (
     }
   }
 
-  // 2. Secondary purity-capable provider when IPPure failed outright.
+  // 2. Secondary purity-capable HTTPS provider when IPPure failed outright.
   if (!primaryObservation && budget.canMakeRequest()) {
     try {
-      queried.ipQuery = true
+      ipQueryAlreadyTried = true
       const raw = await fetchJsonWithBudget(
         `${IPQUERY_API_BASE}/?format=json`,
         proxy,
@@ -1015,7 +988,7 @@ export const getIpInfo = async (
         primaryObservation = parsed
       } else {
         lastError = new Error(
-          `Invalid IPQuery response from ${IPQUERY_API_BASE}`,
+          `Invalid IPQuery response from ${formatEndpointForError(IPQUERY_API_BASE)}`,
         )
       }
     } catch (error) {
@@ -1025,11 +998,12 @@ export const getIpInfo = async (
     }
   }
 
-  // 3. Prioritized basic GeoIP fallback services (single attempt each, strictly within budget).
+  // 3. Prioritized HTTPS basic GeoIP fallback services (single attempt each, strictly within budget).
   if (!primaryObservation) {
     for (const service of IP_CHECK_SERVICES) {
       if (!budget.canMakeRequest()) break
-      debugLog(`Trying fallback GeoIP service: ${service.url}`)
+      const host = formatEndpointForError(service.url)
+      debugLog(`Trying fallback GeoIP service: ${host}`)
       try {
         const data = (await fetchJsonWithBudget(
           service.url,
@@ -1041,14 +1015,14 @@ export const getIpInfo = async (
         const parsed =
           data && typeof data === 'object' ? service.parse(data, meta) : null
         if (parsed) {
-          debugLog(`Fallback GeoIP succeeded: ${service.url}`)
+          debugLog(`Fallback GeoIP succeeded: ${host}`)
           primaryObservation = parsed
           break
         }
-        lastError = new Error(`Invalid response format from ${service.url}`)
+        lastError = new Error(`Invalid response format from ${host}`)
       } catch (error) {
         if (isAbortLikeError(error)) throw error
-        debugLog(`Fallback GeoIP failed: ${service.url}`, error)
+        debugLog(`Fallback GeoIP failed: ${host}`, error)
         lastError = error
       }
     }
@@ -1064,13 +1038,14 @@ export const getIpInfo = async (
       )
     }
     if (lastError) {
-      console.error('[IP Info] All detection services failed:', lastError)
+      const sanitizedDetail =
+        extractErrorMessage(lastError) ||
+        i18n.t(($) => $.shared.feedback.errors.unknown)
+      console.error('[IP Info] All detection services failed:', sanitizedDetail)
       throw new IpCheckError(
         'ALL_SERVICES_FAILED',
         i18n.t(($) => $.home.components.ipInfo.errors.loadWithDetails, {
-          message:
-            extractErrorMessage(lastError) ||
-            i18n.t(($) => $.shared.feedback.errors.unknown),
+          message: sanitizedDetail,
         }),
       )
     }
@@ -1080,7 +1055,7 @@ export const getIpInfo = async (
     )
   }
 
-  // 4. Enrich missing purity fields independently per observation, honoring budget and same-IP checks.
+  // 4. Enrich missing purity fields independently per observation via HTTPS-only providers.
   if (alternateObservation) {
     // Dual-stack: enrich IPv6 primary and IPv4 alternate independently without cross-borrowing.
     const [enrichedPrimary, enrichedAlternate] = await Promise.allSettled([
@@ -1089,7 +1064,7 @@ export const getIpInfo = async (
         proxy,
         budget,
         meta,
-        { ipQuery: queried.ipQuery, ipApi: true },
+        ipQueryAlreadyTried,
         false,
       ),
       enrichObservation(
@@ -1097,7 +1072,7 @@ export const getIpInfo = async (
         proxy,
         budget,
         meta,
-        { ipQuery: false, ipApi: true },
+        false,
         false,
       ),
     ])
@@ -1118,7 +1093,7 @@ export const getIpInfo = async (
       proxy,
       budget,
       meta,
-      queried,
+      ipQueryAlreadyTried,
       true,
     )
   }

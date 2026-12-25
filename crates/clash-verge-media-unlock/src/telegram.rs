@@ -1,6 +1,6 @@
 use reqwest::{Client, StatusCode};
 
-use crate::utils::classify_restricted_status;
+use crate::utils::{classify_request_error, classify_restricted_status};
 
 use super::UnlockItem;
 
@@ -11,8 +11,12 @@ pub(super) async fn check_telegram(client: &Client) -> UnlockItem {
     let mut last_status = "Failed";
 
     for url in TELEGRAM_URLS {
-        let Ok(response) = client.get(url).send().await else {
-            continue;
+        let response = match client.get(url).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                last_status = classify_request_error(&error, last_status);
+                continue;
+            }
         };
 
         let status = response.status();

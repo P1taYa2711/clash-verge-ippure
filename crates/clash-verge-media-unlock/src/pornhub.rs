@@ -1,6 +1,6 @@
 use reqwest::{Client, StatusCode};
 
-use crate::utils::classify_restricted_status;
+use crate::utils::{classify_request_error, classify_restricted_status};
 
 use super::UnlockItem;
 
@@ -8,8 +8,9 @@ pub(crate) const PORNHUB_NAME: &str = "Pornhub";
 const PORNHUB_URL: &str = "https://www.pornhub.com/";
 
 pub(super) async fn check_pornhub(client: &Client) -> UnlockItem {
-    let Ok(response) = client.get(PORNHUB_URL).send().await else {
-        return UnlockItem::checked(PORNHUB_NAME, "Failed", None);
+    let response = match client.get(PORNHUB_URL).send().await {
+        Ok(response) => response,
+        Err(error) => return UnlockItem::checked(PORNHUB_NAME, classify_request_error(&error, "Failed"), None),
     };
 
     let status = response.status();

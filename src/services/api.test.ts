@@ -142,17 +142,6 @@ describe('getIpInfo A1 verification and budget guarantees', () => {
           },
         })
       }
-      if (url.includes('ip-api.com')) {
-        return mockJsonResponse({
-          status: 'success',
-          query: '192.0.2.3',
-          hosting: false,
-          proxy: false,
-          lat: 10,
-          lon: 20,
-          as: 'AS88888 Wrong',
-        })
-      }
       if (url.includes('stat.ripe.net')) {
         return mockJsonResponse({
           data: {
@@ -624,5 +613,49 @@ describe('getIpInfo A1 verification and budget guarantees', () => {
     expect(result.diagnostics.requestCount).toBeLessThanOrEqual(
       IP_CHECK_MAX_REQUESTS,
     )
+  })
+
+  it('uses HTTPS-only endpoints, never queries plaintext http://ip-api.com, and keeps unknown values when HTTPS enrichment fails', async () => {
+    const requestedUrls: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = toUrlString(input)
+      requestedUrls.push(url)
+      if (url.includes('my.ippure.com')) {
+        return mockJsonResponse({
+          ip: '198.51.100.123',
+          country: 'Japan',
+          countryCode: 'JP',
+        })
+      }
+      return mockJsonResponse({}, { status: 503 })
+    })
+
+    const result = await getIpInfo()
+
+    expect(requestedUrls.length).toBeGreaterThan(0)
+    expect(requestedUrls.every((url) => url.startsWith('https://'))).toBe(true)
+    expect(requestedUrls.some((url) => url.includes('ip-api.com'))).toBe(false)
+    expect(result.purity.score.riskScore).toBeNull()
+    expect(result.purity.networkType.value).toBe('unknown')
+    expect(result.purity.registration.status).toBe('unknown')
+  })
+
+  it('sanitizes credentials, tokens, and full public IPs from thrown failure details', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetch).mockRejectedValue(
+      new Error(
+        'Proxy tunnel error for https://user:topsecret@sub.example.com/feed?token=live-token-99 via 203.0.113.55',
+      ),
+    )
+
+    const pending = getIpInfo().catch((error) => error)
+    await vi.advanceTimersByTimeAsync(IP_CHECK_TOTAL_TIMEOUT_MS)
+    const error = (await pending) as Error
+
+    expect(error).toBeInstanceOf(IpCheckError)
+    expect(error.message).not.toContain('topsecret')
+    expect(error.message).not.toContain('live-token-99')
+    expect(error.message).not.toContain('203.0.113.55')
+    expect(error.message).toContain('[redacted]')
   })
 })

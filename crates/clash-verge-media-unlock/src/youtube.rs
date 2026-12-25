@@ -1,6 +1,6 @@
 use reqwest::{Client, StatusCode, header::COOKIE};
 
-use crate::utils::extract_quoted_field;
+use crate::utils::{classify_request_error, extract_quoted_field};
 
 use super::UnlockItem;
 
@@ -9,8 +9,9 @@ const YOUTUBE_URL: &str = "https://www.youtube.com/?hl=en";
 const CONSENT_COOKIE: &str = "SOCS=CAI; CONSENT=YES+cb.20210328-17-p0.en+FX+999";
 
 pub(super) async fn check_youtube(client: &Client) -> UnlockItem {
-    let Ok(response) = client.get(YOUTUBE_URL).header(COOKIE, CONSENT_COOKIE).send().await else {
-        return UnlockItem::checked(YOUTUBE_NAME, "Failed", None);
+    let response = match client.get(YOUTUBE_URL).header(COOKIE, CONSENT_COOKIE).send().await {
+        Ok(response) => response,
+        Err(error) => return UnlockItem::checked(YOUTUBE_NAME, classify_request_error(&error, "Failed"), None),
     };
 
     let status = response.status();

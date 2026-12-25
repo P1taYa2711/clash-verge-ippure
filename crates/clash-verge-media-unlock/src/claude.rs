@@ -1,6 +1,6 @@
 use reqwest::{Client, StatusCode};
 
-use crate::utils::get_trace_location;
+use crate::utils::{STATUS_FAILED_TLS, classify_request_error, get_trace_location_checked};
 
 use super::UnlockItem;
 
@@ -9,21 +9,27 @@ pub(crate) const CLAUDE_NAME: &str = "Claude";
 const BLOCKED_CODES: &[&str] = &["AF", "BY", "CN", "CU", "HK", "IR", "KP", "MO", "RU", "SY"];
 
 pub(super) async fn check_claude(client: &Client) -> UnlockItem {
-    if let Some(code) = get_trace_location(client, "https://claude.ai/cdn-cgi/trace")
-        .await
-        .map(|code| code.trim().to_ascii_uppercase())
-        .filter(|code| !code.is_empty())
-    {
-        let status = if BLOCKED_CODES.contains(&code.as_str()) {
-            "No"
-        } else {
-            "Yes"
-        };
-        return UnlockItem::checked_region(CLAUDE_NAME, status, &code);
+    match get_trace_location_checked(client, "https://claude.ai/cdn-cgi/trace").await {
+        Ok(Some(code)) => {
+            let normalized = code.trim().to_ascii_uppercase();
+            if !normalized.is_empty() {
+                let status = if BLOCKED_CODES.contains(&normalized.as_str()) {
+                    "No"
+                } else {
+                    "Yes"
+                };
+                return UnlockItem::checked_region(CLAUDE_NAME, status, &normalized);
+            }
+        }
+        Err(STATUS_FAILED_TLS) => {
+            return UnlockItem::checked(CLAUDE_NAME, STATUS_FAILED_TLS, None);
+        }
+        Ok(None) | Err(_) => {}
     }
 
-    let Ok(response) = client.get("https://claude.ai/login").send().await else {
-        return UnlockItem::checked(CLAUDE_NAME, "Failed", None);
+    let response = match client.get("https://claude.ai/login").send().await {
+        Ok(response) => response,
+        Err(error) => return UnlockItem::checked(CLAUDE_NAME, classify_request_error(&error, "Failed"), None),
     };
 
     let status = response.status();

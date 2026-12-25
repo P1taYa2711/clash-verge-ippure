@@ -1,6 +1,5 @@
 pub use clash_verge_media_unlock::UnlockItem;
 use reqwest::{Client, Proxy};
-use std::time::Duration;
 use tauri::{command, ipc::Channel};
 
 #[command]
@@ -11,19 +10,12 @@ pub fn get_unlock_items() -> Vec<UnlockItem> {
 
 async fn create_client() -> Result<Client, String> {
     let port = crate::config::MixedPort::effective().await;
-    let proxy = Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|error| format!("创建代理失败: {error}"))?;
+    let proxy = Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|_| "创建代理失败".to_string())?;
 
-    Client::builder()
-        .use_rustls_tls()
-        .http1_only()
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
-        .danger_accept_invalid_certs(true)
-        .danger_accept_invalid_hostnames(true)
-        .tcp_keepalive(Duration::from_secs(60))
-        .cookie_store(true)
+    clash_verge_media_unlock::unlock_client_builder()
         .proxy(proxy)
         .build()
-        .map_err(|error| format!("创建HTTP客户端失败: {error}"))
+        .map_err(|_| "创建HTTP客户端失败".to_string())
 }
 
 #[command]

@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use reqwest::{Client, StatusCode, Url};
 
+use crate::utils::classify_request_error;
+
 use super::UnlockItem;
 
 const CUSTOM_CHECK_TIMEOUT: Duration = Duration::from_secs(15);
@@ -23,9 +25,12 @@ pub(crate) fn validate_custom_target(name: &str, url: &str) -> Result<(String, U
         format!("https://{trimmed_url}")
     };
 
-    let parsed = Url::parse(&normalized_url).map_err(|error| format!("Invalid target URL: {error}"))?;
+    let parsed = Url::parse(&normalized_url).map_err(|_| "Invalid target URL".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("Only HTTP and HTTPS URLs are supported".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Target URL must not include a username or password".to_string());
     }
     if parsed.host_str().is_none() {
         return Err("Target URL must include a valid host".to_string());
@@ -80,8 +85,12 @@ pub async fn check_custom_unlock_item(client: &Client, name: &str, url: &str) ->
     let (trimmed_name, parsed_url) = validate_custom_target(name, url)?;
 
     let check = async {
-        let Ok(response) = client.get(parsed_url).send().await else {
-            return UnlockItem::checked(&trimmed_name, "Failed (Network Connection)", None);
+        let response = match client.get(parsed_url).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                let status = classify_request_error(&error, "Failed (Network Connection)");
+                return UnlockItem::checked(&trimmed_name, status, None);
+            }
         };
 
         let status = response.status();

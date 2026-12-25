@@ -38,12 +38,13 @@ import {
 } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import { FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
+import { validateCustomTargetUrl } from '@/utils/custom-url'
+import { sanitizeErrorMessage } from '@/utils/sanitize-sensitive'
 
 import {
   dedupeUnlockItems,
   formatDisplayHost,
   mergeUnlockItems,
-  normalizeCustomTargetUrl,
   normalizeUnlockName,
   parseStoredCustomTargets,
   type CustomUnlockTarget,
@@ -65,6 +66,7 @@ const STATUS_LABEL_KEYS: Record<string, string> = {
   'No (IP Banned By Disney+)': 'tests.statuses.test.noDisney',
   'Unsupported Country/Region': 'tests.statuses.test.unsupportedRegion',
   'Failed (Network Connection)': 'tests.statuses.test.failedNetwork',
+  'Failed (TLS Certificate)': 'tests.statuses.test.failedTls',
 }
 
 const stripDisplayMetadata = (items: UnlockDisplayItem[]): UnlockItem[] =>
@@ -97,7 +99,10 @@ const UnlockPage = () => {
         JSON.stringify(stripDisplayMetadata(items)),
       )
     } catch (err) {
-      console.error('Failed to save results to storage:', err)
+      console.error(
+        'Failed to save results to storage:',
+        sanitizeErrorMessage(err),
+      )
     }
   }
 
@@ -113,7 +118,10 @@ const UnlockPage = () => {
         JSON.stringify(customTargets),
       )
     } catch (err) {
-      console.error('Failed to save custom unlock targets to storage:', err)
+      console.error(
+        'Failed to save custom unlock targets to storage:',
+        sanitizeErrorMessage(err),
+      )
     }
   }
 
@@ -125,7 +133,10 @@ const UnlockPage = () => {
         storedItems = dedupeUnlockItems(JSON.parse(itemsJson) as UnlockItem[])
       }
     } catch (err) {
-      console.error('Failed to load results from storage:', err)
+      console.error(
+        'Failed to load results from storage:',
+        sanitizeErrorMessage(err),
+      )
     }
 
     const customTargets = parseStoredCustomTargets(
@@ -143,7 +154,7 @@ const UnlockPage = () => {
         unlockItemsRef.current = mergedItems
         setUnlockItems(mergedItems)
       } catch (err: any) {
-        console.error('Failed to get unlock items:', err)
+        console.error('Failed to get unlock items:', sanitizeErrorMessage(err))
       }
     })()
   }, [])
@@ -188,7 +199,7 @@ const UnlockPage = () => {
         } catch (err) {
           console.error(
             `Failed to check custom target ${customItem.name}:`,
-            err,
+            sanitizeErrorMessage(err),
           )
           applySingleResult(customItem.name, {
             name: customItem.name,
@@ -222,7 +233,7 @@ const UnlockPage = () => {
       saveResultsToStorage(finalItems)
     } catch (err: any) {
       showNotice.error('tests.unlock.page.messages.detectionTimeout', err)
-      console.error('Failed to check media unlock:', err)
+      console.error('Failed to check media unlock:', sanitizeErrorMessage(err))
     } finally {
       setLoadingItems([])
       setIsCheckingAll(false)
@@ -248,7 +259,7 @@ const UnlockPage = () => {
         { name },
         err,
       )
-      console.error(`Failed to check ${name}:`, err)
+      console.error(`Failed to check ${name}:`, sanitizeErrorMessage(err))
     } finally {
       setLoadingItems((items) => items.filter((entry) => entry !== name))
     }
@@ -285,14 +296,17 @@ const UnlockPage = () => {
       return
     }
 
-    if (!customUrl.trim()) {
-      setCustomFormError(t('tests.modals.test.errors.urlRequired'))
-      return
-    }
-
-    const normalizedUrl = normalizeCustomTargetUrl(customUrl)
-    if (!normalizedUrl) {
-      setCustomFormError(t('tests.unlock.page.customModal.errors.invalidUrl'))
+    const urlValidation = validateCustomTargetUrl(customUrl)
+    if (!urlValidation.ok) {
+      if (urlValidation.reason === 'empty') {
+        setCustomFormError(t('tests.modals.test.errors.urlRequired'))
+      } else if (urlValidation.reason === 'credentials') {
+        setCustomFormError(
+          t('tests.unlock.page.customModal.errors.credentialsForbidden'),
+        )
+      } else {
+        setCustomFormError(t('tests.unlock.page.customModal.errors.invalidUrl'))
+      }
       return
     }
 
@@ -301,7 +315,7 @@ const UnlockPage = () => {
       status: 'Pending',
       region: null,
       check_time: null,
-      url: normalizedUrl,
+      url: urlValidation.url,
       isCustom: true,
     }
 
@@ -506,7 +520,7 @@ const UnlockPage = () => {
                           <Typography
                             variant="caption"
                             noWrap
-                            title={item.url}
+                            title={formatDisplayHost(item.url)}
                             sx={{
                               display: 'block',
                               color: 'text.secondary',
@@ -693,6 +707,13 @@ const UnlockPage = () => {
             }
           }}
         />
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ display: 'block', mt: 0.5 }}
+        >
+          {t('tests.unlock.page.customModal.persistenceHint')}
+        </Typography>
       </BaseDialog>
     </BasePage>
   )

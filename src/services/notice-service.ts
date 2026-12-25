@@ -3,6 +3,7 @@ import { ReactNode, isValidElement } from 'react'
 
 import type { FailedOperation, SidecarFailureSnapshot } from '@/services/cmds'
 import type { TranslationKey } from '@/types/generated/i18n-keys'
+import { sanitizeSensitiveText } from '@/utils/sanitize-sensitive'
 
 type NoticeType = 'success' | 'error' | 'info' | 'warning'
 
@@ -165,7 +166,7 @@ function readableParams(
   return Object.fromEntries(
     Object.entries(source).map(([key, value]) => [
       key,
-      isCommandFailure(value) ? value.detail : value,
+      isCommandFailure(value) ? sanitizeSensitiveText(value.detail) : value,
     ]),
   )
 }
@@ -309,17 +310,19 @@ function isCommandFailure(input: unknown): input is CommandFailure {
 }
 
 export function errorDetail(input: unknown): string {
-  return extractDisplayText(input) ?? ''
+  const detail = extractDisplayText(input)
+  return detail ? sanitizeSensitiveText(detail) : ''
 }
 
 function parseCommandFailure(input: unknown) {
   if (!isCommandFailure(input) || !input.code) return undefined
 
   const explanation = CODED_ERROR_TRANSLATION_KEYS[input.code]
+  const trimmed = input.detail.trim()
   return {
     translationKey: explanation ?? 'shared.feedback.errors.operationFailed',
     explained: explanation !== undefined,
-    detail: input.detail.trim() || undefined,
+    detail: trimmed ? sanitizeSensitiveText(trimmed) : undefined,
   }
 }
 
@@ -330,7 +333,9 @@ function normalizeNoticeMessage(
 ): { message?: ReactNode; i18n?: NoticeTranslationDescriptor } {
   const rawText = raw !== undefined ? extractDisplayText(raw) : undefined
   const parsedRawError = parseCommandFailure(raw)
-  const rawDetail = parsedRawError?.detail ?? rawText
+  const rawDetail =
+    parsedRawError?.detail ??
+    (rawText !== undefined ? sanitizeSensitiveText(rawText) : undefined)
 
   if (isValidElement(message)) {
     return { message }
@@ -409,7 +414,7 @@ function normalizeNoticeMessage(
           key: 'shared.feedback.notices.prefixedRaw',
           params: {
             ...(params ?? {}),
-            prefix: message,
+            prefix: sanitizeSensitiveText(message),
             message: rawDetail,
           },
         },
@@ -424,7 +429,7 @@ function normalizeNoticeMessage(
         },
       }
     }
-    return { i18n: createRawDescriptor(message) }
+    return { i18n: createRawDescriptor(sanitizeSensitiveText(message)) }
   }
 
   if (rawDetail !== undefined) {
@@ -433,7 +438,7 @@ function normalizeNoticeMessage(
 
   const extracted = extractDisplayText(message)
   if (extracted !== undefined) {
-    return { i18n: createRawDescriptor(extracted) }
+    return { i18n: createRawDescriptor(sanitizeSensitiveText(extracted)) }
   }
 
   return { i18n: createRawDescriptor('') }

@@ -12,7 +12,6 @@ import {
   mergeSameIpObservation,
   normalizeIpAddress,
   parseIpAddress,
-  parseIpApiResponse,
   parseIpPureResponse,
   parseIpQueryResponse,
   verifyRirCountryFromRdap,
@@ -255,7 +254,7 @@ describe('parseIpPureResponse', () => {
   })
 })
 
-describe('parseIpQueryResponse and parseIpApiResponse', () => {
+describe('parseIpQueryResponse', () => {
   it('uses explicit IPQuery risk_score and never fabricates score or residential status from is_datacenter=false', () => {
     const withScore = parseIpQueryResponse({
       ip: '34.88.10.20',
@@ -297,28 +296,6 @@ describe('parseIpQueryResponse and parseIpApiResponse', () => {
     expect(withoutScore?.purity.score.basis).toBe('unknown')
     expect(withoutScore?.purity.networkType.value).toBe('non_datacenter')
     expect(withoutScore?.purity.isResidential).toBeNull()
-  })
-
-  it('never fabricates a risk score or residential label from IP-API hosting=false', () => {
-    const parsed = parseIpApiResponse({
-      status: 'success',
-      query: '70.50.10.1',
-      country: 'Canada',
-      countryCode: 'CA',
-      lat: 43.65,
-      lon: -79.38,
-      as: 'AS577 Bell Canada',
-      mobile: false,
-      proxy: false,
-      hosting: false,
-    })
-
-    expect(parsed?.asn).toBe(577)
-    expect(parsed?.purity.score.riskScore).toBeNull()
-    expect(parsed?.purity.score.convertedPurityScore).toBeNull()
-    expect(parsed?.purity.score.basis).toBe('unknown')
-    expect(parsed?.purity.networkType.value).toBe('non_datacenter')
-    expect(parsed?.purity.isResidential).toBeNull()
   })
 })
 

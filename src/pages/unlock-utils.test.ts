@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  normalizeCustomTargetUrl,
+  validateCustomTargetUrl,
+} from '@/utils/custom-url'
+
+import {
   formatDisplayHost,
   mergeUnlockItems,
-  normalizeCustomTargetUrl,
   parseStoredCustomTargets,
 } from './unlock-utils'
 
@@ -18,22 +22,37 @@ describe('normalizeCustomTargetUrl', () => {
     )
   })
 
-  it('rejects empty, malformed, or non-http(s) URLs', () => {
+  it('rejects empty, malformed, non-http(s), or credential-bearing URLs', () => {
     expect(normalizeCustomTargetUrl('')).toBeNull()
     expect(normalizeCustomTargetUrl('   ')).toBeNull()
     expect(normalizeCustomTargetUrl('not-a-domain')).toBeNull()
     expect(normalizeCustomTargetUrl('javascript:alert(1)')).toBeNull()
     expect(normalizeCustomTargetUrl('ftp://example.com')).toBeNull()
+
+    expect(validateCustomTargetUrl('https://user:pass@example.com')).toEqual({
+      ok: false,
+      reason: 'credentials',
+    })
+    expect(validateCustomTargetUrl('https://user@example.com/test')).toEqual({
+      ok: false,
+      reason: 'credentials',
+    })
+    expect(validateCustomTargetUrl('user:pass@example.com')).toEqual({
+      ok: false,
+      reason: 'credentials',
+    })
+    expect(normalizeCustomTargetUrl('https://user:pass@example.com')).toBeNull()
   })
 })
 
 describe('parseStoredCustomTargets', () => {
-  it('filters invalid entries and deduplicates by name', () => {
+  it('filters invalid or credential-bearing entries and deduplicates by name', () => {
     const raw = JSON.stringify([
       { name: 'GitHub', url: 'github.com' },
       { name: 'github', url: 'https://duplicate.example.com' },
       { name: '', url: 'https://empty-name.com' },
       { name: 'BadUrl', url: 'javascript:void(0)' },
+      { name: 'WithCreds', url: 'https://alice:secret@example.com/api' },
       { name: 'Reddit', url: 'https://www.reddit.com' },
     ])
 
@@ -108,8 +127,14 @@ describe('mergeUnlockItems', () => {
 })
 
 describe('formatDisplayHost', () => {
-  it('formats host and non-root path cleanly', () => {
+  it('formats host and non-root path cleanly without query strings or credentials', () => {
     expect(formatDisplayHost('https://github.com/')).toBe('github.com')
     expect(formatDisplayHost('https://x.com/explore')).toBe('x.com/explore')
+    expect(formatDisplayHost('https://example.com/check?token=secret123')).toBe(
+      'example.com/check',
+    )
+    expect(formatDisplayHost('https://user:pass@example.com/check')).toBe(
+      'example.com/check',
+    )
   })
 })

@@ -110,9 +110,6 @@ export interface RirVerificationResult {
 
 export const IPPURE_API_URL = 'https://my.ippure.com/v1/info'
 export const IPQUERY_API_BASE = 'https://api.ipquery.io'
-export const IP_API_BASE = 'http://ip-api.com/json'
-export const IP_API_FIELDS =
-  'status,country,countryCode,regionName,city,lat,lon,timezone,isp,org,as,mobile,proxy,hosting,query'
 export const RIPESTAT_RIR_API_BASE = 'https://stat.ripe.net/data/rir/data.json'
 export const RDAP_IP_API_BASE = 'https://rdap.org/ip'
 
@@ -777,102 +774,6 @@ export const parseIpQueryResponse = (
       networkType,
       registration,
       fallbackProvider: 'IPQuery',
-    }),
-    mismatches: [],
-  }
-}
-
-export const parseIpApiResponse = (
-  data: unknown,
-  meta: ObservationMeta = {},
-): IpInfo | null => {
-  if (!data || typeof data !== 'object') {
-    return null
-  }
-
-  const record = data as Record<string, unknown>
-  if (record.status !== 'success') {
-    return null
-  }
-
-  const parsedIp = parseIpAddress(record.query)
-  if (!parsedIp) {
-    return null
-  }
-
-  const observedAt = meta.observedAt ?? Date.now()
-  const checkId = meta.checkId ?? createDefaultCheckId(observedAt)
-  const hosting = parseOptionalBoolean(record.hosting)
-
-  // IP-API does not expose a numeric risk score; keep score unknown instead of fabricating one.
-  const score: IpRiskScoreObservation = {
-    riskScore: null,
-    convertedPurityScore: null,
-    purityConverted: false,
-    riskLevel: 'unknown',
-    provider: null,
-    basis: 'unknown',
-    rawValue: null,
-    scale: null,
-  }
-
-  const networkType: IpNetworkTypeObservation =
-    hosting === true
-      ? {
-          value: 'datacenter',
-          provider: 'IP-API',
-          basis: 'provider',
-          rawValue: 'hosting=true',
-        }
-      : hosting === false
-        ? {
-            value: 'non_datacenter',
-            provider: 'IP-API',
-            basis: 'local_inferred',
-            rawValue: 'hosting=false',
-          }
-        : {
-            value: 'unknown',
-            provider: null,
-            basis: 'unknown',
-            rawValue: null,
-          }
-
-  const geoCountryCode = normalizeIsoCountryCode(record.countryCode)
-  const registration: IpRegistrationObservation = {
-    status: 'unknown',
-    provider: null,
-    basis: 'unknown',
-    rawValue: null,
-    rirCountryCode: null,
-    geoCountryCode,
-  }
-
-  const ispName = parseString(record.isp) || parseString(record.org)
-  const orgName = parseString(record.org) || ispName
-
-  return {
-    ip: parsedIp.raw,
-    normalizedIp: parsedIp.normalized,
-    family: parsedIp.family,
-    observedAt,
-    checkId,
-    baseProvider: 'IP-API',
-    country_code: parseString(record.countryCode),
-    country: parseString(record.country),
-    region: parseString(record.regionName),
-    city: parseString(record.city),
-    organization: ispName,
-    asn: parseOptionalAsn(record.as),
-    asn_organization: orgName,
-    longitude: parseOptionalNumber(record.lon),
-    latitude: parseOptionalNumber(record.lat),
-    timezone: parseString(record.timezone),
-    purity: buildPurityInfo({
-      score,
-      networkType,
-      registration,
-      fallbackProvider: 'IP-API',
     }),
     mismatches: [],
   }

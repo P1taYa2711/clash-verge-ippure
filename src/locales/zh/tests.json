@@ -27,7 +27,8 @@
         "invalidSvg": "图标不是有效的 SVG",
         "uidMissing": "缺少测试项标识",
         "saveFailed": "保存测试项失败"
-      }
+      },
+      "persistenceHint": "保存范围：自定义测试项的名称、图标与网址仅保存在本机 verge.yaml 配置中；请勿填入含账号密码或私密令牌的网址。"
     }
   },
   "statuses": {
@@ -42,7 +43,8 @@
       "originalsOnly": "仅限原创",
       "noDisney": "不支持（IP 被 Disney+ 禁止）",
       "unsupportedRegion": "不支持的国家/地区",
-      "failedNetwork": "测试失败（网络连接问题）"
+      "failedNetwork": "测试失败（网络连接问题）",
+      "failedTls": "测试失败（TLS 证书校验失败）"
     }
   },
   "unlock": {
@@ -55,9 +57,11 @@
         "title": "添加测试目标",
         "namePlaceholder": "例如：GitHub",
         "urlPlaceholder": "例如：https://github.com",
+        "persistenceHint": "保存范围：自定义目标网址与最近一次检测结果仅保存在本机应用本地存储中，删除目标即可移除，清除应用数据目录可彻底清空。",
         "errors": {
           "duplicateName": "该测试目标名称已存在",
-          "invalidUrl": "请输入有效的 HTTP/HTTPS 网址"
+          "invalidUrl": "请输入有效的 HTTP/HTTPS 网址",
+          "credentialsForbidden": "测试网址不能包含用户名或密码"
         }
       },
       "empty": "暂无解锁测试项目",

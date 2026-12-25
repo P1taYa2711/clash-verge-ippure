@@ -1305,12 +1305,15 @@ dependencies = [
  "chrono",
  "clash-verge-logging",
  "log",
+ "rcgen",
  "reqwest 0.13.5",
  "rust_iso3166",
+ "rustls",
  "serde",
  "serde_json",
  "specta",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

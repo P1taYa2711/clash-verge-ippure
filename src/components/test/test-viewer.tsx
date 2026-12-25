@@ -1,4 +1,4 @@
-import { TextField } from '@mui/material'
+import { TextField, Typography } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { nanoid } from 'nanoid'
 import { forwardRef, useImperativeHandle, useState } from 'react'
@@ -12,6 +12,7 @@ import type {
   IVergeTestItem_Serialize,
 } from '@/services/bindings'
 import { showNotice } from '@/services/notice-service'
+import { validateCustomTargetUrl } from '@/utils/custom-url'
 
 interface Props {
   onChange: (uid: string, patch?: Partial<IVergeTestItem>) => void
@@ -77,32 +78,48 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
       formIns.handleSubmit(async (form) => {
         setLoading(true)
         try {
-          if (!form.name) {
+          if (!form.name?.trim()) {
             throw new Error(t('tests.modals.test.errors.nameRequired'))
           }
-          if (!form.url) {
-            throw new Error(t('tests.modals.test.errors.urlRequired'))
+          const urlValidation = validateCustomTargetUrl(form.url ?? '')
+          if (!urlValidation.ok) {
+            if (urlValidation.reason === 'empty') {
+              throw new Error(t('tests.modals.test.errors.urlRequired'))
+            }
+            if (urlValidation.reason === 'credentials') {
+              throw new Error(
+                t('tests.unlock.page.customModal.errors.credentialsForbidden'),
+              )
+            }
+            throw new Error(
+              t('tests.unlock.page.customModal.errors.invalidUrl'),
+            )
+          }
+          const sanitizedForm = {
+            ...form,
+            name: form.name.trim(),
+            url: urlValidation.url,
           }
 
           if (openType === 'new') {
             const uid = nanoid()
             const item: IVergeTestItem_Serialize = {
               uid,
-              name: form.name ?? null,
-              icon: form.icon ?? null,
-              url: form.url ?? null,
+              name: sanitizedForm.name ?? null,
+              icon: sanitizedForm.icon ?? null,
+              url: sanitizedForm.url ?? null,
             }
             const newList = [...testList, item]
             await patchVerge({ test_list: newList })
             onChange(uid)
           } else {
-            if (!form.uid) {
+            if (!sanitizedForm.uid) {
               throw new Error(t('tests.modals.test.errors.uidMissing'))
             }
-            const uid = form.uid
+            const uid = sanitizedForm.uid
 
-            await patchTestList(uid, form)
-            onChange(uid, form)
+            await patchTestList(uid, sanitizedForm)
+            onChange(uid, sanitizedForm)
           }
           setOpen(false)
           setLoading(false)
@@ -177,6 +194,13 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
             />
           )}
         />
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ display: 'block', mt: 0.5, mb: 1 }}
+        >
+          {t('tests.modals.test.persistenceHint')}
+        </Typography>
       </BaseDialog>
     )
   },

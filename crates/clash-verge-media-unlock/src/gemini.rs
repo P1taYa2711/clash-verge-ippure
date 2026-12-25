@@ -1,5 +1,7 @@
 use reqwest::{Client, StatusCode};
 
+use crate::utils::classify_request_error;
+
 use super::UnlockItem;
 
 pub(crate) const GEMINI_NAME: &str = "Gemini";
@@ -7,8 +9,9 @@ const BLOCKED_CODES: [&str; 9] = ["CHN", "RUS", "BLR", "CUB", "IRN", "PRK", "SYR
 const REGION_MARKER: &str = ",2,1,200,\"";
 
 pub(super) async fn check_gemini(client: &Client) -> UnlockItem {
-    let Ok(response) = client.get("https://gemini.google.com").send().await else {
-        return UnlockItem::checked(GEMINI_NAME, "Failed", None);
+    let response = match client.get("https://gemini.google.com").send().await {
+        Ok(response) => response,
+        Err(error) => return UnlockItem::checked(GEMINI_NAME, classify_request_error(&error, "Failed"), None),
     };
 
     let status = response.status();

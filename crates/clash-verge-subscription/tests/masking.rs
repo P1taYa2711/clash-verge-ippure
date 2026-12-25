@@ -18,3 +18,15 @@ fn masks_embedded_lowercase_urls_without_changing_delimiters() {
         "oops https://a/***?x=***) and http://b/p?k=***] HTTP://c/?z=1"
     );
 }
+
+#[test]
+fn masks_embedded_credentials_in_urls_and_errors() {
+    assert_eq!(
+        mask_url("https://alice:s3cr3t@sub.example.com/v1/abcdefghijklmnopq?token=abc"),
+        "https://***@sub.example.com/v1/***?token=***"
+    );
+    assert_eq!(
+        mask_err("fetch failed for https://alice:s3cr3t@sub.example.com/sub?token=xyz)"),
+        "fetch failed for https://***@sub.example.com/sub?token=***)"
+    );
+}

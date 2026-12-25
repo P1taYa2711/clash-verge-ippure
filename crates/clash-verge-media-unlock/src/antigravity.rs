@@ -1,6 +1,6 @@
 use reqwest::{Client, StatusCode};
 
-use crate::utils::classify_restricted_status;
+use crate::utils::{classify_request_error, classify_restricted_status};
 
 use super::UnlockItem;
 
@@ -8,8 +8,9 @@ pub(crate) const ANTIGRAVITY_NAME: &str = "Antigravity";
 const ANTIGRAVITY_URL: &str = "https://antigravity.google/";
 
 pub(super) async fn check_antigravity(client: &Client) -> UnlockItem {
-    let Ok(response) = client.get(ANTIGRAVITY_URL).send().await else {
-        return UnlockItem::checked(ANTIGRAVITY_NAME, "Failed", None);
+    let response = match client.get(ANTIGRAVITY_URL).send().await {
+        Ok(response) => response,
+        Err(error) => return UnlockItem::checked(ANTIGRAVITY_NAME, classify_request_error(&error, "Failed"), None),
     };
 
     let status = response.status();

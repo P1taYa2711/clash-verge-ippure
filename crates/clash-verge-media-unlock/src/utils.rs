@@ -1,5 +1,9 @@
+use std::error::Error as StdError;
+
 use chrono::Local;
 use reqwest::{Client, StatusCode};
+
+pub const STATUS_FAILED_TLS: &str = "Failed (TLS Certificate)";
 
 pub(crate) fn get_local_date_string() -> String {
     let now = Local::now();
@@ -39,16 +43,72 @@ fn alpha2_to_emoji(alpha2: &str) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) async fn get_text(client: &Client, url: &str) -> Option<String> {
-    client.get(url).send().await.ok()?.text().await.ok()
+/// Inspects only the underlying transport error sources (skipping the outer `reqwest::Error`
+/// URL wrapper) so URL text cannot spoof a TLS classification.
+pub(crate) fn is_tls_certificate_error(err: &reqwest::Error) -> bool {
+    let mut source: Option<&(dyn StdError + 'static)> = err.source();
+    while let Some(error) = source {
+        let display = error.to_string().to_ascii_lowercase();
+        let debug = format!("{error:?}").to_ascii_lowercase();
+        if [
+            "invalid peer certificate",
+            "invalidcertificate",
+            "invalid certificate",
+            "unknownissuer",
+            "unknown issuer",
+            "notvalidforname",
+            "not valid for name",
+            "notvalidbefore",
+            "notvalidafter",
+            "hostname mismatch",
+            "badcertificate",
+            "bad certificate",
+            "certificateunknown",
+            "certificate expired",
+            "expired",
+            "self-signed",
+            "self signed",
+            "not trusted",
+            "certificate verifier",
+            "cert",
+            "tls handshake",
+        ]
+        .iter()
+        .any(|marker| display.contains(marker) || debug.contains(marker))
+        {
+            return true;
+        }
+        source = error.source();
+    }
+    false
 }
 
-pub(crate) async fn get_trace_location(client: &Client, url: &str) -> Option<String> {
-    get_text(client, url)
-        .await?
+pub(crate) fn classify_request_error(err: &reqwest::Error, fallback_status: &'static str) -> &'static str {
+    if is_tls_certificate_error(err) {
+        STATUS_FAILED_TLS
+    } else {
+        fallback_status
+    }
+}
+
+pub(crate) async fn get_text_checked(client: &Client, url: &str) -> Result<String, &'static str> {
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|err| classify_request_error(&err, "Failed"))?;
+    response
+        .text()
+        .await
+        .map_err(|err| classify_request_error(&err, "Failed"))
+}
+
+pub(crate) async fn get_trace_location_checked(client: &Client, url: &str) -> Result<Option<String>, &'static str> {
+    let body = get_text_checked(client, url).await?;
+    Ok(body
         .lines()
         .find_map(|line| line.strip_prefix("loc="))
-        .map(str::to_owned)
+        .map(str::to_owned))
 }
 
 pub(crate) fn extract_quoted_field<'a>(body: &'a str, key: &str) -> Option<&'a str> {

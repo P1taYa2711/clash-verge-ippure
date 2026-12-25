@@ -1,4 +1,5 @@
 import type { UnlockItem } from '@/services/cmds'
+import { normalizeCustomTargetUrl } from '@/utils/custom-url'
 
 export interface CustomUnlockTarget {
   name: string
@@ -12,30 +13,6 @@ export type UnlockDisplayItem = UnlockItem & {
 
 export const normalizeUnlockName = (name: string) => name.trim().toLowerCase()
 
-export const normalizeCustomTargetUrl = (raw: string): string | null => {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-
-  const candidate = trimmed.includes('://') ? trimmed : `https://${trimmed}`
-  try {
-    const parsed = new URL(candidate)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null
-    }
-    if (!parsed.hostname) return null
-    if (
-      parsed.hostname !== 'localhost' &&
-      !parsed.hostname.includes('.') &&
-      !parsed.hostname.includes(':')
-    ) {
-      return null
-    }
-    return parsed.toString()
-  } catch {
-    return null
-  }
-}
-
 export const formatDisplayHost = (rawUrl?: string): string => {
   if (!rawUrl) return ''
   try {
@@ -43,7 +20,7 @@ export const formatDisplayHost = (rawUrl?: string): string => {
     const path = parsed.pathname === '/' ? '' : parsed.pathname
     return `${parsed.host}${path}`
   } catch {
-    return rawUrl
+    return ''
   }
 }
 

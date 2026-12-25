@@ -18,7 +18,19 @@ fn push_masked_url(result: &mut String, url: &str) {
                 .map(|slash| scheme_end + 3 + slash)
         })
         .unwrap_or(path_part.len());
-    result.push_str(&path_part[..host_end]);
+    let authority = &path_part[..host_end];
+    if let Some(scheme_pos) = authority.find("://") {
+        let after_scheme = scheme_pos + 3;
+        if let Some(at_rel) = authority[after_scheme..].rfind('@') {
+            result.push_str(&authority[..after_scheme]);
+            result.push_str("***@");
+            result.push_str(&authority[after_scheme + at_rel + 1..]);
+        } else {
+            result.push_str(authority);
+        }
+    } else {
+        result.push_str(authority);
+    }
     let path = &path_part[host_end..];
     if !path.is_empty() {
         for (index, segment) in path.split('/').enumerate() {

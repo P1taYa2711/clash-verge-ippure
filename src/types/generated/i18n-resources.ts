@@ -1697,6 +1697,7 @@ export interface TranslationResources {
           fields: {
             url: string
           }
+          persistenceHint: string
           title: {
             create: string
             edit: string
@@ -1715,6 +1716,7 @@ export interface TranslationResources {
           disallowedIsp: string
           failed: string
           failedNetwork: string
+          failedTls: string
           no: string
           noDisney: string
           originalsOnly: string
@@ -1732,10 +1734,12 @@ export interface TranslationResources {
           }
           customModal: {
             errors: {
+              credentialsForbidden: string
               duplicateName: string
               invalidUrl: string
             }
             namePlaceholder: string
+            persistenceHint: string
             title: string
             urlPlaceholder: string
           }

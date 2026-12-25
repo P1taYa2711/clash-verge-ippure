@@ -20,6 +20,7 @@ import {
 } from '@/services/notice-service'
 import type { TranslationKey } from '@/types/generated/i18n-keys'
 import { openExternalUrl } from '@/utils/open-external-url'
+import { sanitizeSensitiveText } from '@/utils/sanitize-sensitive'
 
 const SERVICE_PERMISSION_NOTICE =
   'settings.feedback.notifications.clashService.permissionFallback'
@@ -292,7 +293,8 @@ export const NoticeManager: React.FC<NoticeManagerProps> = ({ position }) => {
 
   const handleNoticeCopy = useCallback(
     async (notice: NoticeItem) => {
-      const text = resolveNoticeCopyText(notice, t)
+      const rawText = resolveNoticeCopyText(notice, t)
+      const text = rawText ? sanitizeSensitiveText(rawText) : ''
       if (!text) return
       try {
         await navigator.clipboard.writeText(text)

@@ -1,15 +1,15 @@
 # Privacy Policy
 
-**Applies to:** the Clash Verge Rev desktop application for Windows, macOS and
-Linux, distributed from
-<https://github.com/clash-verge-rev/clash-verge-rev/releases>.
+**Applies to:** the **Clash 3D** Windows desktop application (a customized fork
+of Clash Verge Rev with IP purity verification and unlock/availability testing),
+distributed from <https://github.com/P1taYa2711/clash-verge-ippure>.
 
-**Last updated:** 2026-09-09
+**Last updated:** 2026-12-25
 
-Clash Verge Rev is a free and open-source graphical client for the
-[mihomo](https://github.com/MetaCubeX/mihomo) proxy core, maintained by
-volunteers. The project has no company behind it, no user accounts, and no
-server of its own that the application talks to.
+Clash 3D is a free and open-source graphical client for the
+[mihomo](https://github.com/MetaCubeX/mihomo) proxy core. The project has no
+company behind it, no user accounts, and no telemetry server of its own that the
+application reports to.
 
 ## 1. Summary
 
@@ -17,66 +17,85 @@ server of its own that the application talks to.
   crash or usage reporting, no advertising or tracking SDK, and no registration.
   No data of any kind is sent to the maintainers or to infrastructure operated
   by this project.
-- Your configuration, credentials and logs are stored **only on your own
-  device**, in plain files you can read, back up or delete at any time
-  (Section 3).
+- Your configuration, proxy profiles, custom test items, and logs are stored
+  **only on your own device** in local files and local WebView2 storage that you
+  can inspect, back up, or delete at any time (Section 3).
 - The application connects only to endpoints that you configure (proxy servers,
-  subscription URLs, backup server) or to the third-party services listed in
-  Section 4. None of them are operated by this project.
-- Two connections are enabled by default and are not part of your own proxy
-  configuration: the **application update check** (Section 4.3) and the **IP
-  information card** on the Home page (Section 4.5). Both are described below,
-  and Section 6 explains how to turn them off.
+  subscription URLs, custom test targets, optional backup server) or to the
+  third-party services explicitly listed in Section 4.
+- Two connections are enabled by default outside your own proxy configuration:
+  the **IP information & purity card** on the Home page (Section 4.5) and the
+  **application update check** (Section 4.3). Section 6 explains how to turn
+  both off and how to clear local data.
 
 ## 2. Who is responsible
 
-The Clash Verge Rev maintainers, reachable through the project's issue tracker
-at <https://github.com/clash-verge-rev/clash-verge-rev/issues>. Because the
-application performs no data collection, there is no data controller
-relationship, no processing agreement, and no data to request or erase from us.
+The Clash 3D repository maintainer, reachable through the project's issue
+tracker at <https://github.com/P1taYa2711/clash-verge-ippure/issues>. Because
+the application performs no data collection, there is no data controller
+relationship, no processing agreement, and no personal data stored on project
+servers to request or erase.
 
 ## 3. Data stored on your device
 
-All application data lives in a single directory:
+### 3.1 Configuration and log directory
 
-| Platform | Location |
+Application configuration and logs live in a single directory on Windows:
+
+| Mode | Location |
 | --- | --- |
-| Windows | `%APPDATA%\io.github.clash-verge-rev.clash-verge-rev` |
-| macOS | `~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev` |
-| Linux | `$XDG_DATA_HOME/io.github.clash-verge-rev.clash-verge-rev` (usually `~/.local/share/…`) |
+| Windows (installed) | `%APPDATA%\io.github.clash-verge-rev.clash-verge-rev` |
+| Windows (portable) | `.config\` next to the executable (when `.config\PORTABLE` is present) |
 
 It contains:
 
-- `verge.yaml` — application settings. If you configure WebDAV backup, the
-  server URL, user name and password are stored here **in plain text**.
-- `config.yaml`, `profiles.yaml` and `profiles/` — your proxy configuration and
+- `verge.yaml` — application settings, including Home page custom latency test
+  items (`test_list`). If you configure WebDAV backup, the server URL, user
+  name, and password are stored here **in plain text**.
+- `config.yaml`, `profiles.yaml`, and `profiles/` — your proxy configuration and
   downloaded subscriptions. These normally contain **subscription URLs (which
-  often embed a personal token), proxy server addresses, ports, passwords and
+  often embed a personal token), proxy server addresses, ports, passwords, and
   UUIDs**.
 - `logs/` and `service-logs/` — application and privileged-service logs. Core
-  logs can contain requested domain names, IP addresses and connection metadata,
-  depending on the log level you select.
+  logs can contain requested domain names, IP addresses, and connection metadata
+  depending on the log level you select. Error notices and frontend debug logs
+  redact embedded URL credentials, subscription query tokens, authorization
+  headers, and full public IP addresses.
 - Core runtime files (for example mihomo's `cache.db` and GeoIP/GeoSite
   databases) used by the proxy core.
 
-None of this leaves your device unless you enable WebDAV backup (Section 4.9),
-export a backup yourself, or attach these files to a bug report.
+### 3.2 Local WebView2 storage
+
+The desktop UI stores lightweight local preferences and user-defined unlock
+targets in WebView2 `localStorage` on your device (never synced to any server):
+
+- `ip-info-auto-refresh` — whether automatic IP purity refresh is enabled.
+- `clash_verge_custom_unlock_targets` — custom website names and URLs added on
+  the Unlock Test page. Custom URLs containing embedded usernames or passwords
+  are rejected before saving or testing.
+- `clash_verge_unlock_results` — latest unlock check statuses and timestamps
+  displayed on the Unlock Test page.
+
+IP purity observations themselves are kept **in memory only** for the active
+session and are not persisted as a browsing or exit-IP history on disk.
+
+None of your local data leaves your device unless you enable WebDAV backup
+(Section 4.9), export a backup yourself, or attach files to an issue report.
 
 Application logs are deleted automatically after a retention period you choose
-in *Settings → Miscellaneous → Auto Log Clean* (default: 7 days; `Never Clean` keeps
-them indefinitely). Uninstalling the application and removing the directory
-above deletes everything else.
+in *Settings → Miscellaneous → Auto Log Clean* (default: 7 days; `Never Clean`
+keeps them indefinitely).
 
 **When reporting a bug**, review logs and configuration before attaching them:
-they may reveal your proxy servers, subscription tokens and browsing
-destinations.
+core logs and profile files may still reveal proxy servers, subscription tokens,
+or browsing destinations.
 
 ## 4. Network connections the application makes
 
 ### 4.1 Proxy traffic
 
 Traffic you route through the application is handled by the bundled mihomo core
-and goes to the proxy servers **you** configured. It is not inspected, recorded
+and goes to the proxy servers **you** configured. It is not inspected, recorded,
 or forwarded anywhere by this project. Your proxy provider can see this traffic
 to the extent any proxy operator can; their privacy policy applies.
 
@@ -92,16 +111,12 @@ application's own proxy port, as configured per profile.
 
 ### 4.3 Application update check — *enabled by default*
 
-On startup the application asks whether a newer release exists, in order, from:
-
-- `https://update.hwdns.net/…` and `https://gh-proxy.org/…` (third-party GitHub
-  mirrors, used for reachability in restricted networks)
-- `https://github.com/clash-verge-rev/clash-verge-rev/releases/…`
-
-The request carries only what any HTTP request carries: your IP address, the
-`User-Agent` and the requested file. No identifier is generated or sent, and no
-result is reported back to the project. Downloaded updates are verified against
-a Minisign public key compiled into the application.
+Unless disabled, the application checks for newer releases on startup. Until an
+independent Clash 3D signed updater channel is configured (planned in a separate
+release-hardening phase), the inherited updater endpoints from Clash Verge Rev
+remain configurable in settings. The request carries standard HTTP metadata (IP
+address, `User-Agent`, and requested manifest URL); no unique identifier is
+generated or sent.
 
 Disable it in *Settings → Miscellaneous → Auto Check Update*.
 
@@ -111,32 +126,68 @@ Updating the mihomo core downloads it from GitHub Releases
 (`https://github.com/MetaCubeX/mihomo/releases/…`) only when you start the
 update.
 
-### 4.5 IP information card — *enabled by default*
+### 4.5 IP information and purity card — *enabled by default*
 
-The Home page shows your apparent public IP address and its geolocation. To do
-this it queries one randomly chosen service from:
-`api.ip.sb`, `ipapi.co`, `api.ipapi.is`, `ipwho.is`, `ip.api.skk.moe`,
-`get.geojs.io`. The query is refreshed about every 5 minutes while the card is
-visible and the window is shown; it is not sent while the window is hidden or
-the Home page is not in view.
+The Home page IP card displays your current proxy exit IP, geolocation, network
+type, RIR registration consistency, and risk/purity score. **All enabled IP and
+purity endpoints use HTTPS only**; the plaintext HTTP `ip-api.com` path is
+disabled. When HTTPS providers are unreachable or do not supply a field, Clash
+3D keeps that field as **Unknown** instead of guessing or falling back to
+plaintext HTTP.
 
-By design these services see and return the IP address the request came from —
-that is the feature. If a proxy is active, they see the proxy's address.
-Each service is operated by an independent third party under its own privacy
-policy; the project has no agreement with any of them. Keep the Home page
-closed (or the application minimised) if you do not want these requests.
+**Enabled third-party HTTPS domains:**
+
+- **Primary IP & purity check:** `https://my.ippure.com/v1/info` (`my.ippure.com`)
+- **Secondary / same-IP purity enrichment:** `https://api.ipquery.io` (`api.ipquery.io`)
+- **Independent IPv4 dual-stack probe & GeoIP fallback:** `https://api-ipv4.ip.sb/geoip` (`api-ipv4.ip.sb`)
+- **RIR registration country verification:** `https://stat.ripe.net` (`stat.ripe.net`) and `https://rdap.org` (`rdap.org`)
+- **Additional HTTPS GeoIP fallbacks (used only if primary detection fails, within the per-round budget of 6 requests / 15 seconds):** `api.ip.sb`, `ipapi.co`, `api.ipapi.is`, `ipwho.is`, `ip.api.skk.moe`, `get.geojs.io`
+
+**When your exit IP is sent:**
+
+- Requests are sent **only through your local proxy port** (if no local proxy
+  port is available, the card reports that the proxy exit cannot be confirmed
+  and does not silently probe your direct network).
+- Requests run automatically only while the Home page IP card is visible and
+  **Auto Refresh** is enabled: on initial load, about 1.5 seconds after a
+  proxy, profile, mode, or core change stabilizes, and every 5 minutes while
+  visible. No requests are sent while the window is hidden/minimized or when
+  viewing other pages.
+- Clicking the card's **Refresh** button triggers an immediate manual check.
+- During a check, the first provider observes the proxy exit IP connecting to it.
+  If score, network type, or RIR registration fields are missing for that exit
+  IP, Clash 3D sends that detected exit IP over HTTPS to `api.ipquery.io`,
+  `stat.ripe.net`, and/or `rdap.org` to verify matching metadata for the exact
+  same IP.
+
+Each provider is operated by an independent third party under its own privacy
+policy; this project has no agreement with any of them.
+
+**How to disable automatic IP checks:** turn off the **Auto Refresh** switch on
+the Home IP card (manual refresh remains available when you click Refresh), hide
+the IP card in Home page settings, or keep the Home page closed.
 
 ### 4.6 Latency tests — *user-initiated*
 
-Testing a proxy or group sends an HTTP request through that proxy to
-`http://cp.cloudflare.com/generate_204`, or to the test URL you configure.
+Testing a proxy, proxy group, or Home page test card sends a request through
+your configured proxy to `http://cp.cloudflare.com/generate_204` or to the test
+URL you configured. Custom test URLs containing embedded usernames or passwords
+are rejected.
 
-### 4.7 Streaming availability test — *user-initiated*
+### 4.7 Unlock and availability tests — *user-initiated*
 
-The unlock test sends requests through your local proxy port to the streaming
-and AI services being tested (Netflix, Disney+, YouTube, Spotify, OpenAI and
-similar). It runs only when you start it, and only through the proxy you have
-selected.
+The Unlock Test page sends requests through your local proxy port only when you
+start a test (individually or via Test All). Built-in targets are **Gemini**,
+**Antigravity**, **ChatGPT**, **Claude**, **YouTube**, **Telegram**, and
+**Pornhub**, plus any custom HTTP/HTTPS websites you add.
+
+- **Strict TLS verification:** Unlock checks enforce standard TLS certificate
+  and hostname verification. Invalid certificates or hostname mismatches fail
+  with a dedicated TLS error rather than being bypassed or misreported as a
+  region restriction.
+- **Custom target restrictions:** Custom target URLs must not contain embedded
+  usernames or passwords and are stored only in local WebView2 storage on your
+  device.
 
 ### 4.8 DNS
 
@@ -149,8 +200,8 @@ the DNS settings and in your own configuration.
 
 If you set up backup, the application uploads a ZIP archive to the WebDAV server
 you specify. The archive contains your profiles, `profiles.yaml`, `config.yaml`,
-the DNS configuration and `verge.yaml`; **WebDAV credentials are stripped from
-`verge.yaml` before upload, but proxy servers, passwords and subscription URLs
+the DNS configuration, and `verge.yaml`; **WebDAV credentials are stripped from
+`verge.yaml` before upload, but proxy servers, passwords, and subscription URLs
 inside your profiles are not**. Treat a backup as sensitive and use a server you
 trust. Backups are only transferred to that server.
 
@@ -167,29 +218,44 @@ policies:
 
 - **mihomo (Clash.Meta) core** — <https://github.com/MetaCubeX/mihomo>.
   Performs the actual proxying and DNS resolution.
-- **Tauri and the system WebView** — the user interface renders in the
-  operating system's web engine: Microsoft Edge WebView2 on Windows (subject to
-  the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement)),
-  WKWebView on macOS, WebKitGTK on Linux.
+- **Tauri and Microsoft Edge WebView2** — the Windows user interface renders in
+  Microsoft Edge WebView2 (subject to the
+  [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement)).
 - **External dashboards** — opening a web dashboard (metacubexd, Yacd, Zash
   Board) loads a third-party site in your browser; it then talks to your local
   core.
-- **GitHub** — hosts the source, releases and update metadata; it sees download
-  requests, and anything you post in issues is public.
-- **Your proxy and subscription providers**, and any WebDAV or DNS provider you
-  configure, are independent of this project and govern their own data handling.
+- **GitHub** — hosts the source code and releases; it sees download requests,
+  and anything you post in issues is public.
+- **IP & purity providers** (`my.ippure.com`, `api.ipquery.io`, `api-ipv4.ip.sb`,
+  `api.ip.sb`, `ipapi.co`, `api.ipapi.is`, `ipwho.is`, `ip.api.skk.moe`,
+  `get.geojs.io`, `stat.ripe.net`, `rdap.org`) and any proxy, subscription,
+  WebDAV, or DNS provider you configure are independent of this project and
+  govern their own data handling.
 
-## 6. Your controls
+## 6. Your controls and clearing stored data
 
-- *Settings → Miscellaneous → Auto Check Update* — turn off the update check.
-- *Settings → Miscellaneous → Auto Log Clean* — set log retention, or `Never Clean`.
-- Per-profile update interval — turn off automatic subscription refresh.
-- WebDAV backup is inactive until you enter server details, and can be cleared
-  at any time.
-- The IP information card only queries while the Home page is visible
-  (Section 4.5).
-- Everything else is a plain file on your disk: delete the application data
-  directory to remove all stored data.
+- **Disable automatic IP checks:** toggle **Auto Refresh** off on the Home page
+  IP card, or hide the IP card in Home page settings.
+- **Disable automatic update checks:** *Settings → Miscellaneous → Auto Check Update*.
+- **Control log retention:** *Settings → Miscellaneous → Auto Log Clean*, or
+  manually delete `logs/` and `service-logs/` inside the application data
+  directory.
+- **Stop automatic subscription refresh:** set per-profile update interval to
+  disabled/0.
+- **Remove custom test targets and cached unlock results:**
+  - On the **Unlock Test** page, click the delete icon on any custom target to
+    remove it from local storage.
+  - On the **Home** page test card, right-click any custom item to delete it
+    from `verge.yaml`.
+  - To clear all WebView2 local storage (including `clash_verge_unlock_results`,
+    `clash_verge_custom_unlock_targets`, and `ip-info-auto-refresh`), delete the
+    WebView2 user data folder inside the application data directory (or delete
+    the entire application data / portable `.config\` directory after closing
+    Clash 3D).
+- **IP purity history:** observations are held in memory only and cleared
+  automatically when you switch exits or close the application.
+- **Complete removal:** close Clash 3D, uninstall it (or remove the portable
+  folder), and delete the data directory listed in Section 3.1.
 
 ## 7. Children
 
@@ -204,5 +270,6 @@ history. The date at the top reflects the most recent change.
 ## 9. Contact
 
 Open an issue at
-<https://github.com/clash-verge-rev/clash-verge-rev/issues>. Please do not
-include logs or configuration files containing credentials in public issues.
+<https://github.com/P1taYa2711/clash-verge-ippure/issues>. Please do not
+include logs or configuration files containing credentials, subscription URLs,
+or personal tokens in public issues.

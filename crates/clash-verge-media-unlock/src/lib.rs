@@ -18,6 +18,21 @@ mod youtube;
 
 pub use custom::check_custom_unlock_item;
 pub use types::UnlockItem;
+pub use utils::STATUS_FAILED_TLS;
+
+const UNLOCK_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
+
+/// Builds the shared HTTP client for unlock checks with strict TLS certificate
+/// and hostname verification enabled.
+pub fn unlock_client_builder() -> reqwest::ClientBuilder {
+    Client::builder()
+        .use_rustls_tls()
+        .http1_only()
+        .user_agent(UNLOCK_USER_AGENT)
+        .tcp_keepalive(Duration::from_secs(60))
+        .cookie_store(true)
+}
 
 const MAX_CONCURRENT_CHECKS: usize = 4;
 
@@ -170,6 +185,13 @@ mod tests {
         assert!(custom::validate_custom_target("   ", "https://example.com").is_err());
         assert!(custom::validate_custom_target("Empty", "   ").is_err());
         assert!(custom::validate_custom_target("BadScheme", "javascript:alert(1)").is_err());
+
+        let cred_err = custom::validate_custom_target("WithCreds", "https://alice:s3cr3t@example.com/path")
+            .expect_err("embedded user:pass must be rejected");
+        assert!(!cred_err.contains("s3cr3t"));
+        assert!(!cred_err.contains("alice"));
+        assert!(custom::validate_custom_target("UserOnly", "https://alice@example.com").is_err());
+        assert!(custom::validate_custom_target("BareCreds", "alice:s3cr3t@example.com").is_err());
     }
 
     #[test]

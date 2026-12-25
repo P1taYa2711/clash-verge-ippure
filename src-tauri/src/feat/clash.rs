@@ -95,7 +95,7 @@ pub async fn change_clash_mode(mode: String) -> Result<(), String> {
 
 /// Test delay to a URL through proxy.
 /// HTTPS: measures TLS handshake time. HTTP: measures HEAD round-trip time.
-#[tracing::instrument(skip_all, level = "trace", fields(url = %url))]
+#[tracing::instrument(skip_all, level = "trace")]
 pub async fn test_delay(url: String) -> anyhow::Result<u32> {
     use std::sync::Arc;
     use std::time::Duration;
@@ -103,7 +103,13 @@ pub async fn test_delay(url: String) -> anyhow::Result<u32> {
     use tokio::net::TcpStream;
     use tokio::time::Instant;
 
-    let parsed = tauri::Url::parse(&url)?;
+    let parsed = tauri::Url::parse(&url).map_err(|_| anyhow::anyhow!("Invalid target URL"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(anyhow::anyhow!("Only HTTP and HTTPS URLs are supported"));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(anyhow::anyhow!("Target URL must not include a username or password"));
+    }
     let is_https = parsed.scheme() == "https";
     let host = parsed
         .host_str()

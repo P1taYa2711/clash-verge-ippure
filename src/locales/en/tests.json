@@ -27,7 +27,8 @@
         "invalidSvg": "The icon is not valid SVG",
         "uidMissing": "The test item identifier is missing",
         "saveFailed": "Failed to save test item"
-      }
+      },
+      "persistenceHint": "Local storage: custom test names, icons, and URLs are saved only in your local verge.yaml file. Do not enter URLs containing passwords or private tokens."
     }
   },
   "statuses": {
@@ -42,7 +43,8 @@
       "originalsOnly": "Originals Only",
       "noDisney": "No (IP Banned By Disney+)",
       "unsupportedRegion": "Unsupported Country/Region",
-      "failedNetwork": "Failed (Network Connection)"
+      "failedNetwork": "Failed (Network Connection)",
+      "failedTls": "Failed (TLS Certificate)"
     }
   },
   "unlock": {
@@ -55,9 +57,11 @@
         "title": "Add Test Target",
         "namePlaceholder": "e.g. GitHub",
         "urlPlaceholder": "e.g. https://github.com",
+        "persistenceHint": "Local storage: custom target URLs and latest results are saved only in this device's local app storage. Delete a target to remove it, or clear the app data directory to erase all saved items.",
         "errors": {
           "duplicateName": "A test target with this name already exists",
-          "invalidUrl": "Enter a valid HTTP/HTTPS URL"
+          "invalidUrl": "Enter a valid HTTP/HTTPS URL",
+          "credentialsForbidden": "Test URL must not include a username or password"
         }
       },
       "empty": "No unlock test items",

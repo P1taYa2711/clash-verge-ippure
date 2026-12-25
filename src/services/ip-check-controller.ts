@@ -5,6 +5,10 @@ import {
   type ProxyGroupView,
   type ProxyViewV1,
 } from '@/types/proxy-view'
+import {
+  sanitizeErrorMessage,
+  sanitizeSensitiveText,
+} from '@/utils/sanitize-sensitive'
 
 import {
   getIpInfo,
@@ -505,9 +509,16 @@ export const createIpCheckController = (
           return null
         }
 
-        const error = err instanceof Error ? err : new Error(String(err))
         const errorCode: IpCheckErrorCode =
           err instanceof IpCheckError ? err.code : 'ALL_SERVICES_FAILED'
+        const sanitizedMessage =
+          err instanceof Error
+            ? sanitizeErrorMessage(err) || err.name
+            : sanitizeSensitiveText(String(err))
+        const error =
+          err instanceof IpCheckError
+            ? new IpCheckError(err.code, sanitizeSensitiveText(err.message))
+            : new Error(sanitizedMessage)
 
         updateState({
           status: 'error',
