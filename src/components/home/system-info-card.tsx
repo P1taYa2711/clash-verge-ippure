@@ -23,6 +23,7 @@ import { useVerge } from '@/hooks/use-verge'
 import { getSystemInfo } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import { useQuery } from '@/services/query-client'
+import { getUpdateDisabledNoticeKey } from '@/services/update'
 import { version as appVersion } from '@root/package.json'
 
 import { EnhancedCard } from './enhanced-card'
@@ -47,20 +48,30 @@ export const SystemInfoCard = () => {
     useSystemState()
   const { installServiceAndRestartCore } = useServiceInstaller()
 
-  const { checkUpdate: triggerCheckUpdate, lastCheckUpdate } = useUpdate(true)
+  const {
+    checkUpdate: triggerCheckUpdate,
+    lastCheckUpdate,
+    updatePolicy,
+  } = useUpdate(true)
 
   const { data: osInfo = '' } = useQuery({
     queryKey: ['getSystemInfo'],
     queryFn: getOsInfo,
   })
 
-  const lastCheckUpdateText = useMemo(
-    () => (lastCheckUpdate ? new Date(lastCheckUpdate).toLocaleString() : '-'),
-    [lastCheckUpdate],
-  )
+  const lastCheckUpdateText = useMemo(() => {
+    if (updatePolicy && !updatePolicy.appUpdateEnabled) {
+      return t(
+        updatePolicy.distribution === 'portable'
+          ? 'home.components.systemInfo.badges.portableManualUpdate'
+          : 'home.components.systemInfo.badges.updateDisabled',
+      )
+    }
+    return lastCheckUpdate ? new Date(lastCheckUpdate).toLocaleString() : '-'
+  }, [lastCheckUpdate, t, updatePolicy])
 
   useEffect(() => {
-    if (!verge?.auto_check_update) return
+    if (!updatePolicy?.autoCheckAllowed || !verge?.auto_check_update) return
     if (readLastCheckTime() !== null) return
 
     updateLastCheckTime()
@@ -68,7 +79,11 @@ export const SystemInfoCard = () => {
       triggerCheckUpdate().catch(console.error)
     }, 5000)
     return () => window.clearTimeout(timeoutId)
-  }, [verge?.auto_check_update, triggerCheckUpdate])
+  }, [
+    updatePolicy?.autoCheckAllowed,
+    verge?.auto_check_update,
+    triggerCheckUpdate,
+  ])
 
   const goToSettings = useCallback(() => {
     Promise.resolve(navigate('/settings')).catch(console.error)
@@ -85,12 +100,31 @@ export const SystemInfoCard = () => {
 
   const handleRunningModeClick = useCallback(async () => {
     if (isSidecarMode) {
+      if (updatePolicy?.distribution === 'portable') {
+        showNotice.info(
+          'home.components.systemInfo.notifications.portableServiceDisabled',
+          5000,
+        )
+        return
+      }
       await installServiceAndRestartCore()
       await mutateSystemState()
     }
-  }, [isSidecarMode, installServiceAndRestartCore, mutateSystemState])
+  }, [
+    isSidecarMode,
+    updatePolicy?.distribution,
+    installServiceAndRestartCore,
+    mutateSystemState,
+  ])
 
   const onCheckUpdate = useLockFn(async () => {
+    if (updatePolicy && !updatePolicy.appUpdateEnabled) {
+      showNotice.info(
+        getUpdateDisabledNoticeKey(updatePolicy.disabledReason),
+        5000,
+      )
+      return
+    }
     try {
       const result = await triggerCheckUpdate()
       const info = result.data

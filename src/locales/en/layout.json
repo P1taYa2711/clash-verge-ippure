@@ -50,6 +50,14 @@
       "applying": "Applying your system proxy change…",
       "tunTitle": "TUN mode needs the system service",
       "tunMessage": "TUN mode needs the Clash 3D system service to take over network traffic. Once it is installed, TUN mode will be turned on for you."
+    },
+    "configMigration": {
+      "title": "Legacy Clash Verge configuration detected",
+      "message": "An existing Clash Verge Rev data directory was found ({{count}} profile(s)). Clash 3D will back up its current data first, copy allowlisted configuration files with SHA-256 and YAML verification, and never modify or delete the original directory. You can roll back later from Backup Settings.",
+      "migrate": "Migrate safely",
+      "skip": "Not now",
+      "success": "Safely migrated {{count}} configuration file(s). The original directory was left untouched.",
+      "failed": "Migration failed; the original directory was left untouched"
     }
   },
   "feedback": {

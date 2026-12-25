@@ -4,7 +4,7 @@ mod config;
 pub(crate) mod dns;
 mod encrypt;
 mod mixed_port;
-mod port;
+pub(crate) mod port;
 mod prfitem;
 pub mod profiles;
 pub mod runtime;

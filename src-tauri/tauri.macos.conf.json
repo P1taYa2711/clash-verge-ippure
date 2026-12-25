@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "identifier": "io.github.clash-verge-rev.clash-verge-rev",
-  "productName": "Clash Verge",
+  "identifier": "io.github.p1taya2711.clash-3d",
+  "productName": "Clash 3D",
   "bundle": {
     "targets": ["app", "dmg"],
     "macOS": {

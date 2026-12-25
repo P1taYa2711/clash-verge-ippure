@@ -67,7 +67,12 @@
         "adminMode": "管理员模式",
         "serviceMode": "服务模式",
         "sidecarMode": "用户模式",
-        "adminServiceMode": "管理员 + 服务模式"
+        "adminServiceMode": "管理员 + 服务模式",
+        "updateDisabled": "已禁用",
+        "portableManualUpdate": "便携版仅手动更新"
+      },
+      "notifications": {
+        "portableServiceDisabled": "便携版已禁用系统服务模式，以避免影响已安装版本；如需 TUN 模式请以管理员身份运行便携版。"
       }
     },
     "ipInfo": {

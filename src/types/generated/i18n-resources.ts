@@ -240,8 +240,10 @@ export interface TranslationResources {
             adminMode: string
             adminServiceMode: string
             notRunning: string
+            portableManualUpdate: string
             serviceMode: string
             sidecarMode: string
+            updateDisabled: string
           }
           fields: {
             autoLaunch: string
@@ -249,6 +251,9 @@ export interface TranslationResources {
             osInfo: string
             runningMode: string
             vergeVersion: string
+          }
+          notifications: {
+            portableServiceDisabled: string
           }
           title: string
         }
@@ -307,6 +312,14 @@ export interface TranslationResources {
     }
     layout: {
       components: {
+        configMigration: {
+          failed: string
+          message: string
+          migrate: string
+          skip: string
+          success: string
+          title: string
+        }
         navigation: {
           menu: {
             collapseNavBar: string
@@ -828,6 +841,9 @@ export interface TranslationResources {
             }
             notifications: {
               latestVersion: string
+              updateChannelNotConfigured: string
+              updatePortableManualOnly: string
+              updateUpstreamBlocked: string
               versionCopied: string
             }
             title: string
@@ -950,6 +966,7 @@ export interface TranslationResources {
             coreNotReady: string
             directFallback: string
             guardStopped: string
+            ownerConflict: string
             privilegeRequired: string
             sidecarWhileServiceReady: string
             systemCallFailed: string
@@ -975,6 +992,7 @@ export interface TranslationResources {
             sidecarFallback: string
             uninstallSuccess: string
           }
+          runtimeConflict: string
           updater: {
             withClashProxyFailed: string
             withClashProxySuccess: string
@@ -1044,6 +1062,15 @@ export interface TranslationResources {
             webdavRefreshFailed: string
             webdavRefreshSuccess: string
             webdavUrlRequired: string
+          }
+          migration: {
+            description: string
+            migrateAction: string
+            rollbackAction: string
+            rollbackDescription: string
+            rollbackFailed: string
+            rollbackSuccess: string
+            title: string
           }
           table: {
             actions: string
@@ -1262,6 +1289,7 @@ export interface TranslationResources {
           }
           title: string
           tooltips: {
+            autoCheckUpdateDisabled: string
             autoCloseConnections: string
             autoDelayDetection: string
             autoSwitchSelectorGroup: string
@@ -1507,11 +1535,20 @@ export interface TranslationResources {
           }
         }
         system: {
+          actions: {
+            cleanupPortableAutoLaunch: string
+          }
           fields: {
             autoLaunch: string
             silentStart: string
           }
           notifications: {
+            portableAutoLaunch: {
+              cleaned: string
+              failed: string
+              noneFound: string
+              requiresAdmin: string
+            }
             tunMode: {
               autoDisabled: string
               autoDisableFailed: string
@@ -1523,6 +1560,7 @@ export interface TranslationResources {
             tunMode: string
           }
           tooltips: {
+            portableAutoLaunch: string
             silentStart: string
           }
         }

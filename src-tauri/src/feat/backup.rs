@@ -24,20 +24,28 @@ pub struct LocalBackupFile {
     pub content_length: u64,
 }
 
-/// Reloads restored configs into memory while preserving WebDAV credentials.
-async fn finalize_restored_verge_config(
-    webdav_url: Option<String>,
-    webdav_username: Option<String>,
-    webdav_password: Option<String>,
+/// Reloads configs from disk into memory. Caller must hold `PROFILE_WRITE_LOCK`.
+/// When `preserve_webdav` is `Some`, WebDAV credentials are restored into `verge.yaml`.
+pub(crate) async fn reload_configs_from_disk(
+    preserve_webdav: Option<(Option<String>, Option<String>, Option<String>)>,
 ) -> Result<()> {
     let config_write = Config::lock_config_write().await;
 
-    // A broken restored `verge.yaml` is a restore failure, not a reason to load defaults.
-    let mut restored = help::read_yaml::<IVerge>(&verge_path()?).await?;
-    restored.webdav_url = webdav_url;
-    restored.webdav_username = webdav_username;
-    restored.webdav_password = webdav_password;
-    restored.save_file().await?;
+    let mut restored = if preserve_webdav.is_some() {
+        // A broken restored `verge.yaml` is a restore failure, not a reason to load defaults.
+        help::read_yaml::<IVerge>(&verge_path()?).await?
+    } else if verge_path()?.exists() {
+        help::read_yaml::<IVerge>(&verge_path()?).await?
+    } else {
+        IVerge::template()
+    };
+
+    if let Some((webdav_url, webdav_username, webdav_password)) = preserve_webdav {
+        restored.webdav_url = webdav_url;
+        restored.webdav_username = webdav_username;
+        restored.webdav_password = webdav_password;
+        restored.save_file().await?;
+    }
 
     let restored_clash = IClashTemp::new().await;
     let clash_draft = Config::clash().await;
@@ -88,6 +96,15 @@ async fn finalize_restored_verge_config(
         }
     }
     Ok(())
+}
+
+/// Reloads restored configs into memory while preserving WebDAV credentials.
+async fn finalize_restored_verge_config(
+    webdav_url: Option<String>,
+    webdav_username: Option<String>,
+    webdav_password: Option<String>,
+) -> Result<()> {
+    reload_configs_from_disk(Some((webdav_url, webdav_username, webdav_password))).await
 }
 
 #[tracing::instrument(skip_all, level = "info")]

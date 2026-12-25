@@ -67,7 +67,12 @@
         "adminMode": "Administrator Mode",
         "serviceMode": "Service Mode",
         "sidecarMode": "User Mode",
-        "adminServiceMode": "Admin + Service Mode"
+        "adminServiceMode": "Admin + Service Mode",
+        "updateDisabled": "Disabled",
+        "portableManualUpdate": "Manual (Portable)"
+      },
+      "notifications": {
+        "portableServiceDisabled": "System service mode is disabled in Clash 3D Portable to avoid interfering with installed editions. Run Clash 3D Portable as administrator for TUN."
       }
     },
     "ipInfo": {

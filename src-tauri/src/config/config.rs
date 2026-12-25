@@ -124,6 +124,7 @@ impl Config {
         }
 
         Self::runtime().await.apply();
+        Self::probe_and_notify_additional_listener_conflicts().await;
         logging_error!(Type::Config, Self::sync_dns_override().await);
 
         Ok(())

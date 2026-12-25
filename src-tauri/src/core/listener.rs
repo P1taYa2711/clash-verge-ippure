@@ -226,6 +226,82 @@ pub(crate) fn probe_proxy_port_change(
     probe_claims(&candidate_claims)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StartupListenerConflict {
+    pub label: &'static str,
+    pub endpoint: String,
+    pub transport: ListenerTransport,
+}
+
+pub(crate) fn probe_additional_runtime_listeners(config: &Mapping) -> Vec<StartupListenerConflict> {
+    let mut conflicts = Vec::new();
+    let proxy_addresses = match proxy_bind_addresses(config) {
+        Ok(addresses) => addresses,
+        Err(error) => {
+            logging!(
+                warn,
+                LogType::Network,
+                "Unable to derive proxy bind addresses for conflict check: {error:#}"
+            );
+            Vec::new()
+        }
+    };
+
+    for (key, label, transports) in PROXY_LISTENERS {
+        if key == MIXED_PORT_KEY {
+            continue;
+        }
+        #[cfg(target_os = "windows")]
+        if matches!(key, "redir-port" | "tproxy-port") {
+            continue;
+        }
+        #[cfg(not(target_os = "linux"))]
+        if key == "tproxy-port" {
+            continue;
+        }
+        let Ok(Some(port)) = mapping_port(config, key) else {
+            continue;
+        };
+        if let Some(conflict) = probe_first_conflict(label, &proxy_addresses, port, transports) {
+            conflicts.push(conflict);
+        }
+    }
+
+    if let Some(controller) = config
+        .get("external-controller")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        && let Ok((addresses, port)) = parse_listener_address(controller)
+        && let Some(conflict) = probe_first_conflict("external-controller", &addresses, port, &[ListenerTransport::Tcp])
+    {
+        conflicts.push(conflict);
+    }
+
+    conflicts
+}
+
+fn probe_first_conflict(
+    label: &'static str,
+    addresses: &[IpAddr],
+    port: u16,
+    transports: &[ListenerTransport],
+) -> Option<StartupListenerConflict> {
+    for address in addresses {
+        for transport in transports {
+            let claim = BindClaim::new(label, *address, port, *transport);
+            if let ListenerProbeOutcome::Conflict { port, transport } = probe_claims(&[claim]) {
+                return Some(StartupListenerConflict {
+                    label,
+                    endpoint: SocketAddr::new(*address, port).to_string(),
+                    transport,
+                });
+            }
+        }
+    }
+    None
+}
+
 fn proxy_claims(config: &Mapping) -> Result<Vec<BindClaim>> {
     let addresses = proxy_bind_addresses(config)?;
     let mut claims = Vec::new();
@@ -946,6 +1022,21 @@ mod tests {
             "tproxy": { "enabled": false, "port": 7896 }
         }))?;
         assert_eq!(settings.mixed_port, 7897);
+        Ok(())
+    }
+
+    #[test]
+    fn additional_listener_probe_detects_http_socks_and_controller_conflicts() -> anyhow::Result<()> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        let config = mapping(&format!(
+            "ipv6: false\nport: {port}\nsocks-port: {port}\nexternal-controller: \"127.0.0.1:{port}\"\n"
+        ))?;
+        let conflicts = super::probe_additional_runtime_listeners(&config);
+        let labels = conflicts.iter().map(|item| item.label).collect::<Vec<_>>();
+        assert!(labels.contains(&"http"));
+        assert!(labels.contains(&"socks"));
+        assert!(labels.contains(&"external-controller"));
         Ok(())
     }
 }

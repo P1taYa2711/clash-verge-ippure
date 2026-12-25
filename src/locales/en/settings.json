@@ -16,13 +16,23 @@
         "systemProxy": "System Proxy"
       },
       "tooltips": {
-        "silentStart": "Start the program in background mode without displaying the panel"
+        "silentStart": "Start the program in background mode without displaying the panel",
+        "portableAutoLaunch": "Auto-launch is disabled by default in Portable mode because moving or deleting the portable folder can leave stale Registry or Task Scheduler entries."
+      },
+      "actions": {
+        "cleanupPortableAutoLaunch": "Clean up auto-launch residue"
       },
       "fields": {
         "autoLaunch": "Auto Launch",
         "silentStart": "Silent Start"
       },
       "notifications": {
+        "portableAutoLaunch": {
+          "cleaned": "Cleaned up portable auto-launch entries (Registry: {{registry}}, Tasks: {{tasks}})",
+          "requiresAdmin": "User-level auto-launch entries were cleaned, but an elevated scheduled task remains. Run Clash 3D as administrator to remove it.",
+          "noneFound": "No portable auto-launch residue was found",
+          "failed": "Failed to clean up portable auto-launch residue"
+        },
         "tunMode": {
           "autoDisabled": "TUN Mode automatically disabled due to service unavailable",
           "autoDisableFailed": "Failed to disable TUN Mode automatically"
@@ -191,7 +201,10 @@
         },
         "notifications": {
           "latestVersion": "Currently on the Latest Version",
-          "versionCopied": "Version copied to clipboard"
+          "versionCopied": "Version copied to clipboard",
+          "updateChannelNotConfigured": "An independent signed Clash 3D update channel is not configured yet. Please check the GitHub Releases page manually.",
+          "updatePortableManualOnly": "Clash 3D Portable does not run the installer updater. Please download a new portable archive manually from GitHub Releases.",
+          "updateUpstreamBlocked": "Upstream Clash Verge Rev update endpoints and signing keys are blocked in Clash 3D. Please check Clash 3D GitHub Releases manually."
         },
         "fields": {
           "backupSetting": "Backup Setting",
@@ -407,6 +420,15 @@
         "actions": "Actions",
         "noBackups": "No backups available",
         "rowsPerPage": "Rows per page"
+      },
+      "migration": {
+        "title": "Legacy config migration",
+        "description": "Read-only migration from Clash Verge Rev ({{count}} profile(s)) with pre-migration backup and rollback. The original directory is never modified or deleted.",
+        "rollbackDescription": "A pre-migration backup is available to roll back. Rolling back never modifies or deletes the original directory.",
+        "migrateAction": "Migrate legacy config",
+        "rollbackAction": "Roll back migration",
+        "rollbackSuccess": "Rolled back to the pre-migration Clash 3D configuration",
+        "rollbackFailed": "Failed to roll back legacy migration"
       }
     },
     "misc": {
@@ -429,6 +451,7 @@
       "tooltips": {
         "autoCloseConnections": "Terminate established connections when the proxy group selection or proxy mode changes",
         "autoSwitchSelectorGroup": "In rule mode, selecting a node in a group that rule traffic does not reach also switches the first select group containing it to that group",
+        "autoCheckUpdateDisabled": "Automatic app update checks are disabled until a signed Clash 3D channel is configured (and always disabled in Portable mode).",
         "enableBuiltinEnhanced": "Compatibility handling for the configuration file",
         "autoDelayDetection": "Periodically test the current node latency in the background",
         "defaultLatencyTest": "Used for HTTP client request testing only and won't make a difference to the configuration file"
@@ -683,10 +706,12 @@
         "guardStopped": "The system proxy guard stopped after failing several times running. The system proxy is no longer being kept in place.",
         "sidecarWhileServiceReady": "The system proxy could not be set because the core is still running as a Sidecar, although the Clash 3D service is ready. Restart the core to switch to service mode.",
         "coreNotReady": "The system proxy could not be enabled because the core is not running. Start the core (or install/repair the Clash 3D service) and try again.",
-        "systemCallFailed": "The system proxy could not be written because a Windows system call failed. This is usually transient, so try again."
+        "systemCallFailed": "The system proxy could not be written because a Windows system call failed. This is usually transient, so try again.",
+        "ownerConflict": "System proxy is currently owned by another instance or application. Clash 3D refused to overwrite it."
       }
     },
     "notifications": {
+      "runtimeConflict": "{{detail}}",
       "clash": {
         "restartSuccess": "Clash Core Restarted",
         "versionUpdated": "Core Version Updated",

@@ -162,7 +162,11 @@ jobs:
 
           Copy-Item "target/$target/release/clash-verge.exe" (Join-Path $stageDir 'Clash 3D.exe')
           Copy-Item "src-tauri/sidecar/verge-mihomo-$target.exe" (Join-Path $stageDir 'verge-mihomo.exe')
-          Copy-Item -Recurse -Force 'src-tauri/resources' (Join-Path $stageDir 'resources')
+          $portableResources = Join-Path $stageDir 'resources'
+          New-Item -ItemType Directory -Path $portableResources -Force | Out-Null
+          Get-ChildItem -Path 'src-tauri/resources' -Force | Where-Object {
+            $_.Name -notlike 'clash-verge-service*'
+          } | Copy-Item -Destination $portableResources -Recurse -Force
           New-Item -ItemType File -Path (Join-Path $configDir 'PORTABLE') -Force | Out-Null
 
           $zipPath = Join-Path (Resolve-Path $bundleRoot).Path "Clash.3D_${version}_${arch}_portable.zip"

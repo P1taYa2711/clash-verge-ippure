@@ -74,6 +74,8 @@ pub enum NoticeStatus {
     MixedPortFallback,
     #[serde(rename = "mixed_port::fallback_error")]
     MixedPortFallbackError,
+    #[serde(rename = "runtime_conflict::detected")]
+    RuntimeConflict,
 }
 
 impl NoticeStatus {
@@ -81,7 +83,7 @@ impl NoticeStatus {
     /// test both derive their variant list from here; expected strings stay
     /// hand-written in the test so renames cannot slip through.
     #[cfg(test)]
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::ImportSubUrlOk,
         Self::ImportSubUrlError,
         Self::SetConfigError,
@@ -115,6 +117,7 @@ impl NoticeStatus {
         Self::ConfigCoreChangeError,
         Self::MixedPortFallback,
         Self::MixedPortFallbackError,
+        Self::RuntimeConflict,
     ];
 }
 
@@ -159,6 +162,7 @@ mod tests {
             "config_core::change_error",
             "mixed_port::fallback",
             "mixed_port::fallback_error",
+            "runtime_conflict::detected",
         ];
         let actual: Vec<_> = statuses
             .into_iter()

@@ -10,14 +10,18 @@ use std::{
 use tauri::Manager as _;
 
 #[cfg(not(debug_assertions))]
-pub static APP_ID: &str = "io.github.clash-verge-rev.clash-verge-rev";
+pub static APP_ID: &str = "io.github.p1taya2711.clash-3d";
 #[cfg(not(debug_assertions))]
-pub static BACKUP_DIR: &str = "clash-verge-rev-backup";
+pub static BACKUP_DIR: &str = "clash-3d-backup";
+#[cfg(not(debug_assertions))]
+pub static LEGACY_APP_ID: &str = "io.github.clash-verge-rev.clash-verge-rev";
 
 #[cfg(debug_assertions)]
-pub static APP_ID: &str = "io.github.clash-verge-rev.clash-verge-rev.dev";
+pub static APP_ID: &str = "io.github.p1taya2711.clash-3d.dev";
 #[cfg(debug_assertions)]
-pub static BACKUP_DIR: &str = "clash-verge-rev-backup-dev";
+pub static BACKUP_DIR: &str = "clash-3d-backup-dev";
+#[cfg(debug_assertions)]
+pub static LEGACY_APP_ID: &str = "io.github.clash-verge-rev.clash-verge-rev.dev";
 
 pub static CLASH_CONFIG: &str = "config.yaml";
 pub static VERGE_CONFIG: &str = "verge.yaml";
@@ -44,14 +48,11 @@ fn portable_home_dir() -> Option<&'static Path> {
         .get_or_init(|| {
             let exe = std::env::current_exe().ok()?;
             let exe_dir = exe.parent()?;
-            let config_dir = resolve_portable_home_dir(exe_dir)?;
-            let _ = fs::create_dir_all(&config_dir);
-            Some(config_dir)
+            resolve_portable_home_dir(exe_dir)
         })
         .as_deref()
 }
 
-#[cfg(windows)]
 pub fn is_portable_mode() -> bool {
     portable_home_dir().is_some()
 }
@@ -59,6 +60,45 @@ pub fn is_portable_mode() -> bool {
 #[cfg(windows)]
 pub fn portable_webview_data_dir() -> Option<PathBuf> {
     portable_home_dir().map(|dir| dir.join("webview2"))
+}
+
+pub fn ensure_dir_writable(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir).map_err(|error| {
+        anyhow::anyhow!(
+            "Portable config directory is not writable ({}): {error}. Please move the Clash 3D portable folder to a writable location (for example, your Desktop or Documents folder) and try again.",
+            dir.display()
+        )
+    })?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let probe_path = dir.join(format!(".clash-3d-write-test-{}-{nanos}", std::process::id()));
+    let probe = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&probe_path)
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "Portable config directory is read-only ({}): {error}. Please move the Clash 3D portable folder to a writable location and try again.",
+                dir.display()
+            )
+        })?;
+    drop(probe);
+    let _ = fs::remove_file(&probe_path);
+    Ok(())
+}
+
+pub fn verify_portable_home_dir_writable() -> Result<()> {
+    if let Some(portable_dir) = portable_home_dir() {
+        ensure_dir_writable(portable_dir)?;
+    }
+    Ok(())
+}
+
+pub fn legacy_app_home_dir() -> Result<PathBuf> {
+    ::dirs::data_dir()
+        .map(|root| root.join(LEGACY_APP_ID))
+        .ok_or_else(|| anyhow::anyhow!("Failed to get the legacy app home directory"))
 }
 
 /// Uses portable `.config` beside the executable when present, otherwise Tauri's standard platform data root.
@@ -267,7 +307,7 @@ pub fn sidecar_ipc_path() -> Result<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn sidecar_ipc_path_for(app_root: &std::path::Path, _identity: &clash_verge_service_ipc::OwnerIdentity) -> PathBuf {
-    app_root.join("verge-mihomo.sock")
+    app_root.join("clash-3d-mihomo.sock")
 }
 
 #[cfg(target_os = "macos")]
@@ -293,9 +333,9 @@ fn sidecar_ipc_path_for(
     let root = std::ffi::CStr::from_bytes_until_nul(&buffer)
         .map_err(|_| anyhow::anyhow!("macOS per-user temporary directory is not NUL-terminated"))?;
     #[cfg(debug_assertions)]
-    let filename = "verge-mihomo-dev.sock";
+    let filename = "clash-3d-mihomo-dev.sock";
     #[cfg(not(debug_assertions))]
-    let filename = "verge-mihomo.sock";
+    let filename = "clash-3d-mihomo.sock";
     let path = PathBuf::from(OsStr::from_bytes(root.to_bytes())).join(filename);
 
     let path_len = path.as_os_str().as_bytes().len();
@@ -309,16 +349,39 @@ fn sidecar_ipc_path_for(
     Ok(path)
 }
 
+#[cfg(any(windows, test))]
+fn stable_root_hash(app_root: &Path) -> u64 {
+    const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+    let normalized = app_root
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    let mut hash = FNV_OFFSET_BASIS;
+    for byte in normalized.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
 #[cfg(windows)]
-fn sidecar_ipc_path_for(_app_root: &std::path::Path, identity: &clash_verge_service_ipc::OwnerIdentity) -> PathBuf {
-    PathBuf::from(sidecar_pipe_name(identity, cfg!(debug_assertions)))
+fn sidecar_ipc_path_for(app_root: &std::path::Path, identity: &clash_verge_service_ipc::OwnerIdentity) -> PathBuf {
+    PathBuf::from(sidecar_pipe_name_for_root(app_root, identity, cfg!(debug_assertions)))
 }
 
 #[cfg(any(windows, test))]
-fn sidecar_pipe_name(identity: &clash_verge_service_ipc::OwnerIdentity, is_dev: bool) -> String {
+fn sidecar_pipe_name_for_root(
+    app_root: &Path,
+    identity: &clash_verge_service_ipc::OwnerIdentity,
+    is_dev: bool,
+) -> String {
     let flavor = if is_dev { "dev" } else { "release" };
+    let root_hash = stable_root_hash(app_root);
     format!(
-        r"\\.\pipe\verge-mihomo-sidecar-{flavor}-{}",
+        r"\\.\pipe\clash-3d-mihomo-sidecar-{flavor}-{}-{root_hash:016x}",
         clash_verge_service_ipc::owner_key(identity)
     )
 }
@@ -332,10 +395,10 @@ mod ipc_tests {
     #[test]
     fn sidecar_ipc_stays_in_the_app_root() {
         let identity = OwnerIdentity::Unix { uid: 501, gid: 20 };
-        let app_root = Path::new("/home/test/.local/share/io.github.clash-verge-rev.clash-verge-rev");
+        let app_root = Path::new("/home/test/.local/share/io.github.p1taya2711.clash-3d");
         let path = sidecar_ipc_path_for(app_root, &identity);
 
-        assert_eq!(path, app_root.join("verge-mihomo.sock"));
+        assert_eq!(path, app_root.join("clash-3d-mihomo.sock"));
         assert_ne!(
             path.to_string_lossy(),
             clash_verge_service_ipc::mihomo_ipc_path(&identity)
@@ -352,16 +415,15 @@ mod ipc_tests {
     #[test]
     fn sidecar_ipc_ignores_long_app_root_and_fits_sockaddr_un() -> anyhow::Result<()> {
         let identity = OwnerIdentity::Unix { uid: 501, gid: 20 };
-        let app_root =
-            Path::new("/Users/support/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev.dev");
+        let app_root = Path::new("/Users/support/Library/Application Support/io.github.p1taya2711.clash-3d.dev");
         let path = sidecar_ipc_path_for(app_root, &identity)?;
 
         assert!(!path.starts_with(app_root));
         assert!(path.as_os_str().as_bytes().len() < 104);
         #[cfg(debug_assertions)]
-        assert_eq!(path.file_name(), Some(OsStr::new("verge-mihomo-dev.sock")));
+        assert_eq!(path.file_name(), Some(OsStr::new("clash-3d-mihomo-dev.sock")));
         #[cfg(not(debug_assertions))]
-        assert_eq!(path.file_name(), Some(OsStr::new("verge-mihomo.sock")));
+        assert_eq!(path.file_name(), Some(OsStr::new("clash-3d-mihomo.sock")));
         assert_eq!(path, sidecar_ipc_path_for(Path::new("/different/root"), &identity)?);
         assert!(path.parent().is_some_and(Path::is_dir));
         Ok(())
@@ -370,23 +432,25 @@ mod ipc_tests {
 
 #[cfg(all(test, windows))]
 mod ipc_tests {
-    use super::sidecar_ipc_path_for;
+    use super::{sidecar_ipc_path_for, stable_root_hash};
     use clash_verge_service_ipc::OwnerIdentity;
     use std::path::Path;
 
     #[test]
-    fn sidecar_ipc_uses_the_current_owners_named_pipe() {
+    fn sidecar_ipc_uses_the_current_owners_root_scoped_named_pipe() {
         let identity = OwnerIdentity::Windows {
             sid: "S-1-5-21-1000".to_owned(),
         };
-        let path = sidecar_ipc_path_for(Path::new(r"C:\ignored"), &identity);
+        let root = Path::new(r"C:\Users\Test\AppData\Roaming\io.github.p1taya2711.clash-3d");
+        let path = sidecar_ipc_path_for(root, &identity);
 
         assert_eq!(
             path,
             Path::new(&format!(
-                r"\\.\pipe\verge-mihomo-sidecar-{}-{}",
+                r"\\.\pipe\clash-3d-mihomo-sidecar-{}-{}-{:016x}",
                 if cfg!(debug_assertions) { "dev" } else { "release" },
-                clash_verge_service_ipc::owner_key(&identity)
+                clash_verge_service_ipc::owner_key(&identity),
+                stable_root_hash(root),
             ))
         );
     }
@@ -410,30 +474,46 @@ impl PathBufExec for PathBuf {
 
 #[cfg(test)]
 mod windows_pipe_name_tests {
-    use super::sidecar_pipe_name;
+    use super::{APP_ID, LEGACY_APP_ID, sidecar_pipe_name_for_root};
     use clash_verge_service_ipc::OwnerIdentity;
+    use std::path::Path;
 
     #[test]
-    fn windows_sidecar_pipe_separates_dev_and_release_for_the_same_owner() {
+    fn windows_sidecar_pipe_isolates_installed_portable_and_dev_roots() {
         let identity = OwnerIdentity::Windows {
             sid: "S-1-5-21-1000".to_owned(),
         };
         let owner_key = clash_verge_service_ipc::owner_key(&identity);
+        let installed_root = Path::new(r"C:\Users\Alice\AppData\Roaming\io.github.p1taya2711.clash-3d");
+        let portable_a = Path::new(r"D:\Portable A\Clash 3D\.config");
+        let portable_b = Path::new(r"E:\USB\Clash 3D\.config");
 
-        assert_eq!(
-            sidecar_pipe_name(&identity, false),
-            format!(r"\\.\pipe\verge-mihomo-sidecar-release-{owner_key}")
-        );
-        assert_eq!(
-            sidecar_pipe_name(&identity, true),
-            format!(r"\\.\pipe\verge-mihomo-sidecar-dev-{owner_key}")
-        );
+        let release_installed = sidecar_pipe_name_for_root(installed_root, &identity, false);
+        let dev_installed = sidecar_pipe_name_for_root(installed_root, &identity, true);
+        let release_portable_a = sidecar_pipe_name_for_root(portable_a, &identity, false);
+        let release_portable_b = sidecar_pipe_name_for_root(portable_b, &identity, false);
+        let release_portable_a_normalized =
+            sidecar_pipe_name_for_root(Path::new("d:/portable a/clash 3d/.config/"), &identity, false);
+
+        assert!(release_installed.starts_with(&format!(r"\\.\pipe\clash-3d-mihomo-sidecar-release-{owner_key}-")));
+        assert!(dev_installed.starts_with(&format!(r"\\.\pipe\clash-3d-mihomo-sidecar-dev-{owner_key}-")));
+        assert_ne!(release_installed, dev_installed);
+        assert_ne!(release_installed, release_portable_a);
+        assert_ne!(release_portable_a, release_portable_b);
+        assert_eq!(release_portable_a, release_portable_a_normalized);
+    }
+
+    #[test]
+    fn app_id_and_legacy_id_are_distinct() {
+        assert_ne!(APP_ID, LEGACY_APP_ID);
+        assert!(APP_ID.starts_with("io.github.p1taya2711.clash-3d"));
+        assert!(LEGACY_APP_ID.starts_with("io.github.clash-verge-rev.clash-verge-rev"));
     }
 }
 
 #[cfg(test)]
 mod portable_mode_tests {
-    use super::resolve_portable_home_dir;
+    use super::{ensure_dir_writable, resolve_portable_home_dir};
     use std::fs;
 
     #[test]
@@ -453,6 +533,35 @@ mod portable_mode_tests {
         fs::write(base.join("PORTABLE"), b"").unwrap();
         assert_eq!(resolve_portable_home_dir(&base), Some(config_dir));
 
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_dir_writable_rejects_read_only_directory() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        // Skip when running as root because chmod 0o555 does not block root writes.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+
+        let base = std::env::temp_dir().join(format!("clash-3d-readonly-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        assert!(ensure_dir_writable(&base).is_ok());
+
+        let mut perms = fs::metadata(&base).unwrap().permissions();
+        perms.set_mode(0o555);
+        fs::set_permissions(&base, perms).unwrap();
+
+        let err = ensure_dir_writable(&base).unwrap_err();
+        let message = format!("{err:#}").to_ascii_lowercase();
+        assert!(message.contains("read-only") || message.contains("not writable"));
+
+        let mut restore = fs::metadata(&base).unwrap().permissions();
+        restore.set_mode(0o755);
+        fs::set_permissions(&base, restore).unwrap();
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -27,6 +27,8 @@ ManifestDPIAwareness PerMonitorV2
 !include "StrFunc.nsh"
 ${StrCase}
 ${StrLoc}
+${UnStrCase}
+${UnStrLoc}
 
 !addplugindir "$%AppData%\Local\NSIS\"
 
@@ -64,6 +66,7 @@ ${StrLoc}
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}"
 !define MANUKEY "Software\${MANUFACTURER}"
 !define MANUPRODUCTKEY "${MANUKEY}\${PRODUCTNAME}"
+!define SERVICEOWNERKEY "Software\${BUNDLEID}"
 !define UNINSTALLERSIGNCOMMAND "{{uninstaller_sign_cmd}}"
 !define ESTIMATEDSIZE "{{estimated_size}}"
 !define STARTMENUFOLDER "{{start_menu_folder}}"
@@ -81,6 +84,7 @@ Var VC_RUNTIME_NEEDED
 Var ServiceExisted
 Var ServiceStartType
 Var ServiceWasRunning
+Var ServiceOwnedByApp
 Var ExistingVersionKind
 Var Webview2DownloadResult
 Var Webview2InstallExitCode
@@ -490,14 +494,127 @@ FunctionEnd
   LangString serviceReinstallFailed ${LANG_VIETNAMESE} "Không thể cài lại dịch vụ ${PRODUCTNAME} (mã $0). Hãy mở ${PRODUCTNAME} và cài lại dịch vụ để khôi phục chế độ dịch vụ."
 !endif
 
+!macro CheckVergeServiceOwnership
+  StrCpy $ServiceOwnedByApp 0
+  SetRegView 64
+  ReadRegStr $R8 HKLM "SYSTEM\CurrentControlSet\Services\clash_verge_service" "ImagePath"
+  ${If} $R8 != ""
+  ${AndIf} $INSTDIR != ""
+    ${StrCase} $R9 $R8 "L"
+    ; Strip optional leading quote and trailing quote/arguments if present.
+    StrCpy $R5 $R9 1
+    ${If} $R5 == "$\""
+      StrCpy $R9 $R9 "" 1
+    ${EndIf}
+    ${StrLoc} $R4 $R9 "$\"" ">"
+    ${If} $R4 != ""
+      StrCpy $R9 $R9 $R4
+    ${EndIf}
+    ${StrCase} $R7 $INSTDIR "L"
+    StrCpy $R5 $R7 1 -1
+    ${If} $R5 != "\"
+      StrCpy $R7 "$R7\"
+    ${EndIf}
+    ; Check 1: executable lives directly under this $INSTDIR.
+    ${StrLoc} $R6 $R9 $R7 ">"
+    ${If} $R6 == "0"
+      StrCpy $ServiceOwnedByApp 1
+    ${Else}
+      ; Check 2: shared ProgramData layout requires explicit Clash 3D ownership record for this $INSTDIR.
+      ${StrLoc} $R6 $R9 "\clash-verge-service\bin\clash-verge-service.exe" ">"
+      ${If} $R6 != ""
+        ReadRegStr $R4 HKLM "${SERVICEOWNERKEY}" "ServiceOwner"
+        ReadRegStr $R3 HKLM "${SERVICEOWNERKEY}" "ServiceInstallDir"
+        ${If} $R4 == ""
+        ${OrIf} $R3 == ""
+          ReadRegStr $R4 HKCU "${SERVICEOWNERKEY}" "ServiceOwner"
+          ReadRegStr $R3 HKCU "${SERVICEOWNERKEY}" "ServiceInstallDir"
+        ${EndIf}
+        ${If} $R4 == "${BUNDLEID}"
+        ${AndIf} $R3 != ""
+          ${StrCase} $R3 $R3 "L"
+          StrCpy $R5 $R3 1 -1
+          ${If} $R5 != "\"
+            StrCpy $R3 "$R3\"
+          ${EndIf}
+          ${If} $R3 == $R7
+            StrCpy $ServiceOwnedByApp 1
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  !insertmacro SetContext
+!macroend
+
+!macro UnCheckVergeServiceOwnership
+  StrCpy $ServiceOwnedByApp 0
+  SetRegView 64
+  ReadRegStr $R8 HKLM "SYSTEM\CurrentControlSet\Services\clash_verge_service" "ImagePath"
+  ${If} $R8 != ""
+  ${AndIf} $INSTDIR != ""
+    ${UnStrCase} $R9 $R8 "L"
+    StrCpy $R5 $R9 1
+    ${If} $R5 == "$\""
+      StrCpy $R9 $R9 "" 1
+    ${EndIf}
+    ${UnStrLoc} $R4 $R9 "$\"" ">"
+    ${If} $R4 != ""
+      StrCpy $R9 $R9 $R4
+    ${EndIf}
+    ${UnStrCase} $R7 $INSTDIR "L"
+    StrCpy $R5 $R7 1 -1
+    ${If} $R5 != "\"
+      StrCpy $R7 "$R7\"
+    ${EndIf}
+    ${UnStrLoc} $R6 $R9 $R7 ">"
+    ${If} $R6 == "0"
+      StrCpy $ServiceOwnedByApp 1
+    ${Else}
+      ${UnStrLoc} $R6 $R9 "\clash-verge-service\bin\clash-verge-service.exe" ">"
+      ${If} $R6 != ""
+        ReadRegStr $R4 HKLM "${SERVICEOWNERKEY}" "ServiceOwner"
+        ReadRegStr $R3 HKLM "${SERVICEOWNERKEY}" "ServiceInstallDir"
+        ${If} $R4 == ""
+        ${OrIf} $R3 == ""
+          ReadRegStr $R4 HKCU "${SERVICEOWNERKEY}" "ServiceOwner"
+          ReadRegStr $R3 HKCU "${SERVICEOWNERKEY}" "ServiceInstallDir"
+        ${EndIf}
+        ${If} $R4 == "${BUNDLEID}"
+        ${AndIf} $R3 != ""
+          ${UnStrCase} $R3 $R3 "L"
+          StrCpy $R5 $R3 1 -1
+          ${If} $R5 != "\"
+            StrCpy $R3 "$R3\"
+          ${EndIf}
+          ${If} $R3 == $R7
+            StrCpy $ServiceOwnedByApp 1
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  !insertmacro SetContext
+!macroend
+
 !macro RecordVergeService
   StrCpy $ServiceExisted 0
+  StrCpy $ServiceOwnedByApp 0
   StrCpy $ServiceStartType ""
   StrCpy $ServiceWasRunning 1
   SimpleSC::ExistsService "clash_verge_service"
   Pop $0
+  ${If} $0 != 0
+    SetRegView 64
+    ReadRegStr $R8 HKLM "SYSTEM\CurrentControlSet\Services\clash_verge_service" "ImagePath"
+    !insertmacro SetContext
+    ${If} $R8 != ""
+      StrCpy $0 0
+    ${EndIf}
+  ${EndIf}
   ${If} $0 == 0
     StrCpy $ServiceExisted 1
+    !insertmacro CheckVergeServiceOwnership
     SimpleSC::GetServiceStartType "clash_verge_service"
     Pop $0
     Pop $1
@@ -524,9 +641,6 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
-
-  ; Recorded before the reinstall page can run the previous uninstaller, which removes the Service.
-  !insertmacro RecordVergeService
 
   !if "${DISPLAYLANGUAGESELECTOR}" == "true"
     ; Auto-update forwards the app's UI language as `/LANG=<NSIS-lang-id>` so
@@ -575,6 +689,9 @@ Function .onInit
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
   !endif
+
+  ; Recorded after $INSTDIR is resolved and before the reinstall page can run the previous uninstaller.
+  !insertmacro RecordVergeService
 FunctionEnd
 
 
@@ -602,84 +719,32 @@ FunctionEnd
 
 
 !macro CheckAllVergeProcesses
-  ; Check if clash-verge-service.exe is running
-  !if "${INSTALLMODE}" == "currentUser"
-    nsis_tauri_utils::FindProcessCurrentUser "clash-verge-service.exe"
-  !else
-    nsis_tauri_utils::FindProcess "clash-verge-service.exe"
-  !endif
-  Pop $R0
-  ${If} $R0 = 0
-    DetailPrint "Kill clash-verge-service.exe..."
+  ; Only stop clash-verge-service.exe when the installed service belongs to this $INSTDIR.
+  ${If} $ServiceOwnedByApp = 1
     !if "${INSTALLMODE}" == "currentUser"
-      nsis_tauri_utils::KillProcessCurrentUser "clash-verge-service.exe"
+      nsis_tauri_utils::FindProcessCurrentUser "clash-verge-service.exe"
     !else
-      nsis_tauri_utils::KillProcess "clash-verge-service.exe"
+      nsis_tauri_utils::FindProcess "clash-verge-service.exe"
     !endif
+    Pop $R0
+    ${If} $R0 = 0
+      DetailPrint "Kill clash-verge-service.exe..."
+      !if "${INSTALLMODE}" == "currentUser"
+        nsis_tauri_utils::KillProcessCurrentUser "clash-verge-service.exe"
+      !else
+        nsis_tauri_utils::KillProcess "clash-verge-service.exe"
+      !endif
+    ${EndIf}
   ${EndIf}
 
-  ; Check if verge-mihomo-alpha.exe is running
-  !if "${INSTALLMODE}" == "currentUser"
-    nsis_tauri_utils::FindProcessCurrentUser "verge-mihomo-alpha.exe"
-  !else
-    nsis_tauri_utils::FindProcess "verge-mihomo-alpha.exe"
-  !endif
-  Pop $R0
-  ${If} $R0 = 0
-    DetailPrint "Kill verge-mihomo-alpha.exe..."
-    !if "${INSTALLMODE}" == "currentUser"
-      nsis_tauri_utils::KillProcessCurrentUser "verge-mihomo-alpha.exe"
-    !else
-      nsis_tauri_utils::KillProcess "verge-mihomo-alpha.exe"
-    !endif
-  ${EndIf}
-
-  ; Check if verge-mihomo.exe is running
-  !if "${INSTALLMODE}" == "currentUser"
-    nsis_tauri_utils::FindProcessCurrentUser "verge-mihomo.exe"
-  !else
-    nsis_tauri_utils::FindProcess "verge-mihomo.exe"
-  !endif
-  Pop $R0
-  ${If} $R0 = 0
-    DetailPrint "Kill verge-mihomo.exe..."
-    !if "${INSTALLMODE}" == "currentUser"
-      nsis_tauri_utils::KillProcessCurrentUser "verge-mihomo.exe"
-    !else
-      nsis_tauri_utils::KillProcess "verge-mihomo.exe"
-    !endif
-  ${EndIf}
-
-  ; Check if clash-meta-alpha.exe is running
-  !if "${INSTALLMODE}" == "currentUser"
-    nsis_tauri_utils::FindProcessCurrentUser "clash-meta-alpha.exe"
-  !else
-    nsis_tauri_utils::FindProcess "clash-meta-alpha.exe"
-  !endif
-  Pop $R0
-  ${If} $R0 = 0
-    DetailPrint "Kill clash-meta-alpha.exe..."
-    !if "${INSTALLMODE}" == "currentUser"
-      nsis_tauri_utils::KillProcessCurrentUser "clash-meta-alpha.exe"
-    !else
-      nsis_tauri_utils::KillProcess "clash-meta-alpha.exe"
-    !endif
-  ${EndIf}
-
-  ; Check if clash-meta.exe is running
-  !if "${INSTALLMODE}" == "currentUser"
-    nsis_tauri_utils::FindProcessCurrentUser "clash-meta.exe"
-  !else
-    nsis_tauri_utils::FindProcess "clash-meta.exe"
-  !endif
-  Pop $R0
-  ${If} $R0 = 0
-    DetailPrint "Kill clash-meta.exe..."
-    !if "${INSTALLMODE}" == "currentUser"
-      nsis_tauri_utils::KillProcessCurrentUser "clash-meta.exe"
-    !else
-      nsis_tauri_utils::KillProcess "clash-meta.exe"
-    !endif
+  ; Terminate only Mihomo/Clash core processes launched from this $INSTDIR so other
+  ; installations (upstream Clash Verge Rev or Portable Clash 3D) are never interrupted.
+  ${If} $INSTDIR != ""
+    DetailPrint "Stopping core processes under $INSTDIR..."
+    System::Call 'Kernel32::SetEnvironmentVariable(t "CLASH3D_INSTDIR", t "$INSTDIR")'
+    System::Call 'Kernel32::SetEnvironmentVariable(t "CLASH3D_CORES", t "^(verge-mihomo|verge-mihomo-alpha|clash-meta|clash-meta-alpha)\.exe$")'
+    nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$r = ($$env:CLASH3D_INSTDIR).TrimEnd([char]92) + [char]92; Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$r, [System.StringComparison]::OrdinalIgnoreCase) -and $$_.Name -imatch $$env:CLASH3D_CORES } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"'
+    Pop $R0
   ${EndIf}
 !macroend
 
@@ -719,6 +784,12 @@ FunctionEnd
   nsExec::ExecToLog $R0
   Pop $0
   ${If} $0 == 0
+    SetRegView 64
+    WriteRegStr HKLM "${SERVICEOWNERKEY}" "ServiceOwner" "${BUNDLEID}"
+    WriteRegStr HKLM "${SERVICEOWNERKEY}" "ServiceInstallDir" "$INSTDIR"
+    !insertmacro SetContext
+  ${EndIf}
+  ${If} $0 == 0
   ${AndIf} $ServiceStartType != ""
   ${AndIf} $ServiceStartType != 2
     SimpleSC::SetServiceStartType "clash_verge_service" $ServiceStartType
@@ -737,41 +808,52 @@ FunctionEnd
 !macroend
 
 !macro RemoveVergeService
-  ; Check if the service exists
-  SimpleSC::ExistsService "clash_verge_service"
-  Pop $0  ; 0: service exists; other: service not exists
-  ; Service exists
-  ${If} $0 == 0
-    Push $0
-    ; Check if the service is running
-    SimpleSC::ServiceIsRunning "clash_verge_service"
-    Pop $0 ; returns an errorcode (<>0) otherwise success (0)
-    Pop $1 ; returns 1 (service is running) - returns 0 (service is not running)
+  ; Never remove a clash_verge_service registered outside this $INSTDIR (for example, upstream Clash Verge Rev).
+  ${If} $ServiceOwnedByApp <> 1
+    DetailPrint "Skipping clash_verge_service removal because it does not belong to $INSTDIR."
+  ${Else}
+    ; Check if the service exists
+    SimpleSC::ExistsService "clash_verge_service"
+    Pop $0  ; 0: service exists; other: service not exists
+    ; Service exists
     ${If} $0 == 0
       Push $0
-      ${If} $1 == 1
-        DetailPrint "Stop ${PRODUCTNAME} Service..."
-        SimpleSC::StopService "clash_verge_service" 1 30
-        Pop $0 ; returns an errorcode (<>0) otherwise success (0)
-        ${If} $0 == 0
+      ; Check if the service is running
+      SimpleSC::ServiceIsRunning "clash_verge_service"
+      Pop $0 ; returns an errorcode (<>0) otherwise success (0)
+      Pop $1 ; returns 1 (service is running) - returns 0 (service is not running)
+      ${If} $0 == 0
+        Push $0
+        ${If} $1 == 1
+          DetailPrint "Stop ${PRODUCTNAME} Service..."
+          SimpleSC::StopService "clash_verge_service" 1 30
+          Pop $0 ; returns an errorcode (<>0) otherwise success (0)
+          ${If} $0 == 0
+            DetailPrint "Removing ${PRODUCTNAME} Service..."
+            SimpleSC::RemoveService "clash_verge_service"
+          ${ElseIf} $0 != 0
+            Push $0
+            SimpleSC::GetErrorMessage
+            Pop $0
+            MessageBox MB_OK|MB_ICONSTOP "${PRODUCTNAME} Service Stop Error ($0)"
+          ${EndIf}
+        ${ElseIf} $1 == 0
           DetailPrint "Removing ${PRODUCTNAME} Service..."
           SimpleSC::RemoveService "clash_verge_service"
-        ${ElseIf} $0 != 0
-          Push $0
-          SimpleSC::GetErrorMessage
-          Pop $0
-          MessageBox MB_OK|MB_ICONSTOP "${PRODUCTNAME} Service Stop Error ($0)"
         ${EndIf}
-      ${ElseIf} $1 == 0
-        DetailPrint "Removing ${PRODUCTNAME} Service..."
-        SimpleSC::RemoveService "clash_verge_service"
+      ${ElseIf} $0 != 0
+        Push $0
+        SimpleSC::GetErrorMessage
+        Pop $0
+        MessageBox MB_OK|MB_ICONSTOP "Check Service Status Error ($0)"
       ${EndIf}
-    ${ElseIf} $0 != 0
-      Push $0
-      SimpleSC::GetErrorMessage
-      Pop $0
-      MessageBox MB_OK|MB_ICONSTOP "Check Service Status Error ($0)"
     ${EndIf}
+    SetRegView 64
+    DeleteRegValue HKLM "${SERVICEOWNERKEY}" "ServiceOwner"
+    DeleteRegValue HKLM "${SERVICEOWNERKEY}" "ServiceInstallDir"
+    DeleteRegValue HKCU "${SERVICEOWNERKEY}" "ServiceOwner"
+    DeleteRegValue HKCU "${SERVICEOWNERKEY}" "ServiceInstallDir"
+    !insertmacro SetContext
   ${EndIf}
 !macroend
 
@@ -980,6 +1062,20 @@ Section Install
 
   nsExec::Exec 'netsh int tcp res'
 
+  SimpleSC::ExistsService "clash_verge_service"
+  Pop $0
+  ${If} $0 != 0
+    SetRegView 64
+    ReadRegStr $R8 HKLM "SYSTEM\CurrentControlSet\Services\clash_verge_service" "ImagePath"
+    !insertmacro SetContext
+    ${If} $R8 != ""
+      StrCpy $0 0
+    ${EndIf}
+  ${EndIf}
+  ${If} $0 == 0
+    StrCpy $ServiceExisted 1
+    !insertmacro CheckVergeServiceOwnership
+  ${EndIf}
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro CheckAllVergeProcesses
 
@@ -992,35 +1088,10 @@ Section Install
   CreateDirectory "$0"
   DetailPrint "Ensured user startup folder exists: $0"
 
-  ; Remove stale window-state files
+  ; Remove stale window-state files for Clash 3D only (never touch upstream Clash Verge Rev data).
   DetailPrint "Removing window-state.json / .window-state.json"
-  Delete "$APPDATA\io.github.clash-verge-rev.clash-verge-rev\window-state.json"
-  Delete "$APPDATA\io.github.clash-verge-rev.clash-verge-rev\.window-state.json"
-
-  ; Clean legacy auto-launch registry entries
-  StrCpy $R1 "Software\Microsoft\Windows\CurrentVersion\Run"
-
-  SetRegView 64
-  ReadRegStr $R2 HKCU "$R1" "Clash Verge"
-  ${If} $R2 != ""
-    DeleteRegValue HKCU "$R1" "Clash Verge"
-  ${EndIf}
-  ReadRegStr $R2 HKLM "$R1" "Clash Verge"
-  ${If} $R2 != ""
-    DeleteRegValue HKLM "$R1" "Clash Verge"
-  ${EndIf}
-  ReadRegStr $R2 HKCU "$R1" "clash-verge"
-  ${If} $R2 != ""
-    DeleteRegValue HKCU "$R1" "clash-verge"
-  ${EndIf}
-  ReadRegStr $R2 HKLM "$R1" "clash-verge"
-  ${If} $R2 != ""
-    DeleteRegValue HKLM "$R1" "clash-verge"
-  ${EndIf}
-
-  ; Remove legacy executables
-  IfFileExists "$INSTDIR\Clash Verge.exe" 0 +2
-    Delete "$INSTDIR\Clash Verge.exe"
+  Delete "$APPDATA\${BUNDLEID}\window-state.json"
+  Delete "$APPDATA\${BUNDLEID}\.window-state.json"
 
   !insertmacro SetContext
 
@@ -1040,21 +1111,27 @@ Section Install
     File /a "/oname={{this}}" "{{no-escape @key}}"
   {{/each}}
 
-  ; Publish the bundled core into the service's approved directory before the service starts.
-  ; The service only executes administrator-approved copies, and the build-time digest
-  ; (core-hashes.nsh, generated by scripts/build/prebuild.mjs, included via installerHooks) attests
-  ; exactly the bytes this installer unpacked: a core swapped on disk is refused, not published.
+  ; Publish the bundled core only when no foreign clash_verge_service is installed.
   ; Not fatal on failure; a later elevated service install can stage the core again.
-  !ifdef MIHOMO_SHA256
-    DetailPrint "Staging verge-mihomo for ${PRODUCTNAME} Service..."
-    nsExec::ExecToLog '"$INSTDIR\resources\clash-verge-service-install.exe" --install-core "$INSTDIR\verge-mihomo.exe" --sha256 "${MIHOMO_SHA256}"'
-    Pop $0
-    ${IfThen} $0 != 0 ${|} DetailPrint "Staging verge-mihomo returned $0" ${|}
-  !endif
+  ${If} $ServiceExisted = 0
+  ${OrIf} $ServiceOwnedByApp = 1
+    !ifdef MIHOMO_SHA256
+      DetailPrint "Staging verge-mihomo for ${PRODUCTNAME} Service..."
+      nsExec::ExecToLog '"$INSTDIR\resources\clash-verge-service-install.exe" --install-core "$INSTDIR\verge-mihomo.exe" --sha256 "${MIHOMO_SHA256}"'
+      Pop $0
+      ${IfThen} $0 != 0 ${|} DetailPrint "Staging verge-mihomo returned $0" ${|}
+    !endif
+  ${Else}
+    DetailPrint "Skipping verge-mihomo staging because clash_verge_service belongs to another installation."
+  ${EndIf}
 
   ${If} $ServiceExisted = 1
-    !insertmacro ReinstallVergeService
-  ${Else}
+    ${If} $ServiceOwnedByApp = 1
+      !insertmacro ReinstallVergeService
+    ${Else}
+      DetailPrint "Skipping clash_verge_service reinstall because it belongs to another installation."
+    ${EndIf}
+  ${ElseIf} $ServiceOwnedByApp = 1
     !insertmacro StartVergeService
   ${EndIf}
 
@@ -1182,40 +1259,16 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
+  !insertmacro UnCheckVergeServiceOwnership
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro CheckAllVergeProcesses
   !insertmacro RemoveVergeService
 
-  ; Remove cached window state files
+  ; Remove cached window state files for Clash 3D only (never touch upstream Clash Verge Rev data).
   DetailPrint "Removing window-state.json / .window-state.json"
   SetShellVarContext current
-  Delete "$APPDATA\io.github.clash-verge-rev.clash-verge-rev\window-state.json"
-  Delete "$APPDATA\io.github.clash-verge-rev.clash-verge-rev\.window-state.json"
-
-  ; Clean legacy auto-launch registry entries
-  StrCpy $R1 "Software\Microsoft\Windows\CurrentVersion\Run"
-
-  SetRegView 64
-  ReadRegStr $R2 HKCU "$R1" "Clash Verge"
-  ${If} $R2 != ""
-    DeleteRegValue HKCU "$R1" "Clash Verge"
-  ${EndIf}
-  ReadRegStr $R2 HKLM "$R1" "Clash Verge"
-  ${If} $R2 != ""
-    DeleteRegValue HKLM "$R1" "Clash Verge"
-  ${EndIf}
-  ReadRegStr $R2 HKCU "$R1" "clash-verge"
-  ${If} $R2 != ""
-    DeleteRegValue HKCU "$R1" "clash-verge"
-  ${EndIf}
-  ReadRegStr $R2 HKLM "$R1" "clash-verge"
-  ${If} $R2 != ""
-    DeleteRegValue HKLM "$R1" "clash-verge"
-  ${EndIf}
-
-  ; Remove legacy executables
-  IfFileExists "$INSTDIR\Clash Verge.exe" 0 +2
-    Delete "$INSTDIR\Clash Verge.exe"
+  Delete "$APPDATA\${BUNDLEID}\window-state.json"
+  Delete "$APPDATA\${BUNDLEID}\.window-state.json"
 
   !insertmacro SetContext
 
@@ -1290,65 +1343,6 @@ Section Uninstall
       !insertmacro UnpinShortcut "$DESKTOP\${PRODUCTNAME}.lnk"
       Delete "$DESKTOP\${PRODUCTNAME}.lnk"
     ${EndIf}
-
-    ; Remove legacy public desktop shortcuts
-    Delete "C:\Users\Public\Desktop\Clash Verge.lnk"
-    Delete "C:\Users\Public\Desktop\clash-verge.lnk"
-
-    ; Remove legacy shortcuts from all user desktops
-    DetailPrint "Removing ${PRODUCTNAME} shortcuts from all user desktops..."
-    SetRegView 64
-    StrCpy $R1 0
-    LegacyUserLoop:
-      EnumRegKey $R2 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" $R1
-      ${If} $R2 == ""
-        Goto LegacyUserDone
-      ${EndIf}
-      ReadRegStr $R3 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$R2" "ProfileImagePath"
-      ${If} $R3 != ""
-        StrCpy $R4 "$R3\Desktop"
-        Delete "$R4\Clash Verge.lnk"
-        Delete "$R4\clash-verge.lnk"
-      ${EndIf}
-      IntOp $R1 $R1 + 1
-      Goto LegacyUserLoop
-    LegacyUserDone:
-    !insertmacro SetContext
-
-    ; Remove legacy start menu folders
-    SetShellVarContext current
-    RMDir /r /REBOOTOK "$SMPROGRAMS\Clash Verge"
-    RMDir /r /REBOOTOK "$SMPROGRAMS\clash-verge"
-    !insertmacro SetContext
-    RMDir /r /REBOOTOK "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Clash Verge"
-    RMDir /r /REBOOTOK "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\clash-verge"
-
-    ; Clean legacy registry keys
-    SetRegView 64
-    DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Clash Verge.exe"
-    DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\clash-verge.exe"
-    DeleteRegKey HKLM "Software\Clash Verge Rev"
-    DeleteRegKey HKLM "Software\Clash Verge"
-    DeleteRegKey HKCU "Software\Clash Verge Rev"
-    DeleteRegKey HKCU "Software\Clash Verge"
-    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClashVerge"
-    DeleteRegKey HKCU "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Clash Verge"
-
-    StrCpy $R1 0
-    LegacyUninstallLoop:
-      EnumRegKey $R2 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" $R1
-      ${If} $R2 == ""
-        Goto LegacyUninstallDone
-      ${EndIf}
-      ReadRegStr $R3 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$R2" "DisplayName"
-      ${If} $R3 != ""
-        StrCmp $R3 "Clash Verge" 0 +3
-        StrCmp $R3 "clash-verge" 0 +2
-        DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$R2"
-      ${EndIf}
-      IntOp $R1 $R1 + 1
-      Goto LegacyUninstallLoop
-    LegacyUninstallDone:
     !insertmacro SetContext
   ${EndIf}
 
@@ -1379,9 +1373,9 @@ Section Uninstall
         ${ExitDo}
       ${EndIf}
       StrCpy $R3 "$R1\Software\Microsoft\Windows\CurrentVersion\Run"
-      ReadRegStr $R2 HKU "$R3" "Clash Verge Auto Launch"
+      ReadRegStr $R2 HKU "$R3" "Clash 3D Auto Launch"
       ${If} $R2 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
-        DeleteRegValue HKU "$R3" "Clash Verge Auto Launch"
+        DeleteRegValue HKU "$R3" "Clash 3D Auto Launch"
       ${EndIf}
       IntOp $R0 $R0 + 1
     ${Loop}

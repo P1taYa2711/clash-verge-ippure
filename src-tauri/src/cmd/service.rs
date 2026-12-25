@@ -80,15 +80,27 @@ where
     Ok(ServiceInstallOutcome::Sidecar { reason })
 }
 
+fn reject_service_in_portable(code: &str) -> CmdResult<()> {
+    if crate::utils::dirs::is_portable_mode() {
+        return Err(super::coded_error(
+            code,
+            "System service management is disabled in Clash 3D Portable to avoid interfering with installed editions. Run Clash 3D Portable as administrator for TUN, or use the installed edition for Service mode.",
+        ));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn install_service() -> CmdResult<ServiceInstallOutcome> {
+    reject_service_in_portable("SERVICE_INSTALL_FAILED")?;
     execute_service_operation_sync(ServiceStatus::InstallRequired, "SERVICE_INSTALL_FAILED").await
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn uninstall_service() -> CmdResult {
+    reject_service_in_portable("SERVICE_UNINSTALL_FAILED")?;
     CoreManager::global()
         .uninstall_service_and_start_sidecar()
         .await
@@ -98,12 +110,14 @@ pub async fn uninstall_service() -> CmdResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn reinstall_service() -> CmdResult<ServiceInstallOutcome> {
+    reject_service_in_portable("SERVICE_REINSTALL_FAILED")?;
     execute_service_operation_sync(ServiceStatus::ReinstallRequired, "SERVICE_REINSTALL_FAILED").await
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn repair_service() -> CmdResult<ServiceInstallOutcome> {
+    reject_service_in_portable("SERVICE_REPAIR_FAILED")?;
     execute_service_operation_sync(ServiceStatus::ForceReinstallRequired, "SERVICE_REPAIR_FAILED").await
 }
 

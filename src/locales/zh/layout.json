@@ -50,6 +50,14 @@
       "applying": "正在重新应用系统代理……",
       "tunTitle": "TUN 模式需要系统服务",
       "tunMessage": "TUN 模式需要 Clash 3D 系统服务才能接管网络流量。安装完成后会自动为你开启 TUN 模式。"
+    },
+    "configMigration": {
+      "title": "检测到原版 Clash Verge 配置",
+      "message": "检测到本机存在原版 Clash Verge Rev 配置目录（含 {{count}} 个订阅）。迁移前会先备份当前 Clash 3D 数据，并采用白名单复制及 SHA-256 / YAML 校验；原版目录不会被修改或删除，且可在备份设置中回退。",
+      "migrate": "安全迁移",
+      "skip": "暂不迁移",
+      "success": "已安全迁移 {{count}} 个配置文件，原版配置已保留。",
+      "failed": "迁移失败，未修改原版配置"
     }
   },
   "feedback": {

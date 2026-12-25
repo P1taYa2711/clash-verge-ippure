@@ -16,13 +16,23 @@
         "systemProxy": "系统代理"
       },
       "tooltips": {
-        "silentStart": "程序启动时以后台模式运行，不显示程序面板"
+        "silentStart": "程序启动时以后台模式运行，不显示程序面板",
+        "portableAutoLaunch": "便携版默认关闭开机自启，因为移动或删除便携目录可能会留下注册表或计划任务残留。"
+      },
+      "actions": {
+        "cleanupPortableAutoLaunch": "清理开机自启残留"
       },
       "fields": {
         "autoLaunch": "开机自启",
         "silentStart": "静默启动"
       },
       "notifications": {
+        "portableAutoLaunch": {
+          "cleaned": "已清理便携版开机自启残留（注册表：{{registry}}，计划任务：{{tasks}}）",
+          "requiresAdmin": "已清理当前用户级自启项，但仍检测到管理员级计划任务残留，请以管理员身份运行后重试清理。",
+          "noneFound": "未发现便携版开机自启残留",
+          "failed": "清理便携版开机自启残留失败"
+        },
         "tunMode": {
           "autoDisabled": "由于服务不可用，TUN 模式已自动关闭",
           "autoDisableFailed": "自动关闭 TUN 模式失败"
@@ -191,7 +201,10 @@
         },
         "notifications": {
           "latestVersion": "当前已是最新版本",
-          "versionCopied": "Clash 3D 版本已复制到剪贴板"
+          "versionCopied": "Clash 3D 版本已复制到剪贴板",
+          "updateChannelNotConfigured": "尚未配置 Clash 3D 独立签名更新渠道，暂不执行应用自动更新，请前往 GitHub 发布页手动获取。",
+          "updatePortableManualOnly": "便携版不会自动运行安装器更新，请前往 GitHub 发布页手动下载新版便携压缩包。",
+          "updateUpstreamBlocked": "已阻止请求原版 Clash Verge Rev 更新源及签名公钥，请前往 Clash 3D GitHub 发布页手动获取。"
         },
         "fields": {
           "backupSetting": "备份设置",
@@ -407,6 +420,15 @@
         "actions": "操作",
         "noBackups": "暂无备份",
         "rowsPerPage": "每页行数"
+      },
+      "migration": {
+        "title": "原版配置迁移",
+        "description": "从原版 Clash Verge Rev 只读迁移订阅与设置（含 {{count}} 个订阅），自动备份并支持回退，绝不修改或删除旧目录。",
+        "rollbackDescription": "当前存在一次可回退的原版配置迁移备份，回退不会修改或删除原版目录。",
+        "migrateAction": "迁移原版配置",
+        "rollbackAction": "回退迁移",
+        "rollbackSuccess": "已回退至迁移前的 Clash 3D 配置",
+        "rollbackFailed": "回退迁移失败"
       }
     },
     "misc": {
@@ -429,6 +451,7 @@
       "tooltips": {
         "autoCloseConnections": "当代理组选中节点或代理模式变动时，关闭已建立的连接",
         "autoSwitchSelectorGroup": "规则模式下，在规则流量未经过的代理组中选择节点时，将首个包含该组的 select 代理组切换到该组",
+        "autoCheckUpdateDisabled": "独立签名更新渠道就绪前（或便携版下），已禁用自动检查应用更新。",
         "enableBuiltinEnhanced": "配置文件的兼容性处理",
         "autoDelayDetection": "后台定时检测当前节点延迟",
         "defaultLatencyTest": "仅用于 HTTP 客户端请求测试，不会对配置文件产生影响"
@@ -683,10 +706,12 @@
         "guardStopped": "系统代理守卫连续多次失败后已停止，系统代理不再被自动维持。",
         "sidecarWhileServiceReady": "系统代理设置失败：Clash 3D 服务已就绪，但内核仍以 Sidecar 运行。重启内核即可切换到服务模式。",
         "coreNotReady": "无法开启系统代理：内核尚未运行。请先启动内核（或安装/修复 Clash 3D 服务）后重试。",
-        "systemCallFailed": "系统代理写入失败：Windows 系统调用未成功，通常是瞬时故障。请稍后重试。"
+        "systemCallFailed": "系统代理写入失败：Windows 系统调用未成功，通常是瞬时故障。请稍后重试。",
+        "ownerConflict": "系统代理当前正被其他实例或程序占用，Clash 3D 未覆盖现有设置。"
       }
     },
     "notifications": {
+      "runtimeConflict": "{{detail}}",
       "clash": {
         "restartSuccess": "已重启 Clash 内核",
         "versionUpdated": "内核版本已更新",

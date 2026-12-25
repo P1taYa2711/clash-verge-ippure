@@ -12,6 +12,7 @@ import { forwardRef, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseDialog, DialogRef, Switch, TooltipIcon } from '@/components/base'
+import { useUpdate } from '@/hooks/use-update'
 import { useVerge } from '@/hooks/use-verge'
 import { showNotice } from '@/services/notice-service'
 
@@ -37,7 +38,7 @@ const buildInitialValues = (verge?: IVergeConfig | null) => ({
   appLogMaxCount: verge?.app_log_max_count ?? 8,
   autoCloseConnection: verge?.auto_close_connection ?? true,
   autoSwitchSelectorGroup: verge?.auto_switch_selector_group ?? true,
-  autoCheckUpdate: verge?.auto_check_update ?? true,
+  autoCheckUpdate: verge?.auto_check_update ?? false,
   enableBuiltinEnhanced: verge?.enable_builtin_enhanced ?? true,
   proxyLayoutColumn: verge?.proxy_layout_column || 6,
   enableAutoDelayDetection: verge?.enable_auto_delay_detection ?? false,
@@ -51,6 +52,8 @@ const buildInitialValues = (verge?: IVergeConfig | null) => ({
 export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
   const { t } = useTranslation()
   const { verge, patchVerge } = useVerge()
+  const { updatePolicy } = useUpdate(false)
+  const autoCheckDisabled = !updatePolicy?.autoCheckAllowed
 
   const autoLogCleanOptions = useMemo(
     () => [
@@ -280,13 +283,22 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
         >
           <ListItemText
             primary={t('settings.modals.misc.fields.autoCheckUpdate')}
+            sx={{ maxWidth: 'fit-content' }}
           />
+          {autoCheckDisabled && (
+            <TooltipIcon
+              title={t('settings.modals.misc.tooltips.autoCheckUpdateDisabled')}
+              sx={{ opacity: '0.7' }}
+            />
+          )}
           <Switch
             edge="end"
-            checked={values.autoCheckUpdate}
+            checked={autoCheckDisabled ? false : values.autoCheckUpdate}
+            disabled={autoCheckDisabled}
             onChange={(_, c) =>
               setValues((v) => ({ ...v, autoCheckUpdate: c }))
             }
+            sx={{ marginLeft: 'auto' }}
           />
         </ListItem>
 

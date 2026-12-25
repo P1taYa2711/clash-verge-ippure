@@ -27,6 +27,11 @@ pub struct RealEnv;
 
 impl RunStateEnv for RealEnv {
     async fn probe_service_version(&self) -> Result<ServiceVersionReply> {
+        if crate::utils::dirs::is_portable_mode() {
+            anyhow::bail!(
+                "System service mode is disabled in Clash 3D Portable to avoid conflicting with installed editions. Use Sidecar mode or run as administrator for TUN."
+            );
+        }
         // The IPC client would otherwise back off for about two minutes before failing.
         #[cfg(windows)]
         if let Some(reason) = tokio::task::spawn_blocking(crate::core::service::service_stop_reason)
@@ -67,6 +72,9 @@ impl RunStateEnv for RealEnv {
     }
 
     async fn trusted_install_evidence(&self) -> Result<bool> {
+        if crate::utils::dirs::is_portable_mode() {
+            return Ok(false);
+        }
         let registered = tokio::task::spawn_blocking(crate::core::service::trusted_service_evidence)
             .await
             .context("service registration probe did not finish")??;
@@ -103,6 +111,11 @@ impl RunStateEnv for RealEnv {
     }
 
     fn run_privileged(&self, action: PendingAction) -> Result<()> {
+        if crate::utils::dirs::is_portable_mode() {
+            anyhow::bail!(
+                "System service management is disabled in Clash 3D Portable. Run Clash 3D Portable as administrator for TUN, or use the installed edition for Service mode."
+            );
+        }
         crate::core::service::run_privileged_service_action(action)
     }
 }

@@ -23,6 +23,28 @@ export const commands = {
     __TAURI_INVOKE<string[]>('get_network_interfaces'),
   getSystemHostname: () => __TAURI_INVOKE<string>('get_system_hostname'),
   restartApp: () => __TAURI_INVOKE<null>('restart_app'),
+  getAppUpdatePolicy: () =>
+    __TAURI_INVOKE<AppUpdatePolicy_Serialize>('get_app_update_policy'),
+  getLegacyMigrationStatus: () =>
+    __TAURI_INVOKE<LegacyMigrationStatus_Serialize>(
+      'get_legacy_migration_status',
+    ),
+  migrateLegacyConfig: () =>
+    __TAURI_INVOKE<LegacyMigrationResult>('migrate_legacy_config'),
+  dismissLegacyMigration: () =>
+    __TAURI_INVOKE<null>('dismiss_legacy_migration'),
+  rollbackLegacyMigration: () =>
+    __TAURI_INVOKE<null>('rollback_legacy_migration'),
+  getPortableAutoLaunchStatus: () =>
+    __TAURI_INVOKE<PortableAutoLaunchStatus_Serialize>(
+      'get_portable_auto_launch_status',
+    ),
+  cleanupPortableAutoLaunch: () =>
+    __TAURI_INVOKE<PortableAutoLaunchCleanupReport>(
+      'cleanup_portable_auto_launch',
+    ),
+  takeRuntimeConflictNotice: () =>
+    __TAURI_INVOKE<string | null>('take_runtime_conflict_notice'),
   installUpdate: (
     version: string,
     onEvent: Channel<DownloadEvent_Deserialize>,
@@ -202,6 +224,33 @@ export const commands = {
 }
 
 /* Types */
+export type AppDistributionKind = 'installed' | 'portable'
+
+export type AppUpdateDisabledReason =
+  | 'portable_manual_only'
+  | 'channel_not_configured'
+  | 'upstream_channel_blocked'
+
+export type AppUpdatePolicy =
+  | AppUpdatePolicy_Serialize
+  | AppUpdatePolicy_Deserialize
+
+export type AppUpdatePolicy_Deserialize = {
+  distribution: AppDistributionKind
+  appUpdateEnabled: boolean
+  autoCheckAllowed: boolean
+  disabledReason?: AppUpdateDisabledReason | null
+  releasesUrl: string
+}
+
+export type AppUpdatePolicy_Serialize = {
+  distribution: AppDistributionKind
+  appUpdateEnabled: boolean
+  autoCheckAllowed: boolean
+  disabledReason: AppUpdateDisabledReason | null
+  releasesUrl: string
+}
+
 export type AutoProxy = {
   enable: boolean
   url: string
@@ -605,6 +654,40 @@ export type JsonValue =
   | JsonValue[]
   | { [key in string]: JsonValue }
 
+export type LegacyMigrationResult = {
+  migratedFilesCount: number
+  backupPath: string
+  legacyDir: string
+}
+
+export type LegacyMigrationStatus =
+  | LegacyMigrationStatus_Serialize
+  | LegacyMigrationStatus_Deserialize
+
+export type LegacyMigrationStatus_Deserialize = {
+  isPortable: boolean
+  legacyDir?: string | null
+  legacyFound: boolean
+  legacyProfileCount: number
+  shouldPrompt: boolean
+  hasMigrated: boolean
+  canRollback: boolean
+  backupPath?: string | null
+  dismissed: boolean
+}
+
+export type LegacyMigrationStatus_Serialize = {
+  isPortable: boolean
+  legacyDir: string | null
+  legacyFound: boolean
+  legacyProfileCount: number
+  shouldPrompt: boolean
+  hasMigrated: boolean
+  canRollback: boolean
+  backupPath: string | null
+  dismissed: boolean
+}
+
 export type ListenerProbe = {
   address: string
   transports: ListenerTransport[]
@@ -675,6 +758,7 @@ export type NoticeStatus =
   | 'config_core::change_error'
   | 'mixed_port::fallback'
   | 'mixed_port::fallback_error'
+  | 'runtime_conflict::detected'
 
 export type PendingAction =
   | 'install'
@@ -713,6 +797,34 @@ export type PlatformVergeFields_Serialize = {
   verge_tproxy_port?: number | null
   verge_tproxy_enabled?: boolean | null
   enable_tray_speed?: boolean | null
+}
+
+export type PortableAutoLaunchCleanupReport = {
+  removedRegistryEntries: number
+  removedScheduledTasks: number
+  requiresAdminForElevatedTask: boolean
+}
+
+export type PortableAutoLaunchStatus =
+  | PortableAutoLaunchStatus_Serialize
+  | PortableAutoLaunchStatus_Deserialize
+
+export type PortableAutoLaunchStatus_Deserialize = {
+  isPortable: boolean
+  hasRegistryEntry: boolean
+  hasUserTask: boolean
+  hasAdminTask: boolean
+  staleTarget: boolean
+  registeredTarget?: string | null
+}
+
+export type PortableAutoLaunchStatus_Serialize = {
+  isPortable: boolean
+  hasRegistryEntry: boolean
+  hasUserTask: boolean
+  hasAdminTask: boolean
+  staleTarget: boolean
+  registeredTarget: string | null
 }
 
 export type PrfExtra = {

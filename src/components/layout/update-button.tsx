@@ -14,9 +14,9 @@ export const UpdateButton = (props: Props) => {
   const { className } = props
   const viewerRef = useRef<DialogRef>(null)
 
-  const { updateInfo } = useUpdate()
+  const { updateInfo, updatePolicy } = useUpdate()
 
-  if (!updateInfo?.available) return null
+  if (!updatePolicy?.appUpdateEnabled || !updateInfo?.available) return null
 
   return (
     <>

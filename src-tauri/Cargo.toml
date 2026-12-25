@@ -24,7 +24,7 @@ headless = ["tauri/test"]
 perf-harness = ["dep:tauri-plugin-wdio-webdriver"]
 
 [package.metadata.bundle]
-identifier = "io.github.clash-verge-rev.clash-verge-rev"
+identifier = "io.github.p1taya2711.clash-3d"
 
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }

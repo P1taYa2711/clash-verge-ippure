@@ -29,6 +29,7 @@ export type {
   ListenerTransport,
   ListenerProbe,
   UnlockItem,
+  AppUpdatePolicy_Serialize as AppUpdatePolicy,
 } from './bindings'
 
 export async function copyClashEnv() {
@@ -515,4 +516,36 @@ export async function checkMediaUnlockItem(name: string) {
 
 export async function checkCustomUnlockItem(name: string, url: string) {
   return commands.checkCustomUnlockItem(name, url)
+}
+
+export async function getAppUpdatePolicy() {
+  return commands.getAppUpdatePolicy()
+}
+
+export async function getLegacyMigrationStatus() {
+  return commands.getLegacyMigrationStatus()
+}
+
+export async function migrateLegacyConfig() {
+  return commands.migrateLegacyConfig()
+}
+
+export async function dismissLegacyMigration() {
+  return commands.dismissLegacyMigration()
+}
+
+export async function rollbackLegacyMigration() {
+  return commands.rollbackLegacyMigration()
+}
+
+export async function getPortableAutoLaunchStatus() {
+  return commands.getPortableAutoLaunchStatus()
+}
+
+export async function cleanupPortableAutoLaunch() {
+  return commands.cleanupPortableAutoLaunch()
+}
+
+export async function takeRuntimeConflictNotice() {
+  return commands.takeRuntimeConflictNotice()
 }

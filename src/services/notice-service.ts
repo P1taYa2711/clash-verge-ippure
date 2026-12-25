@@ -95,6 +95,7 @@ const CODED_ERROR_TRANSLATION_KEYS: Readonly<Record<string, TranslationKey>> = {
     'settings.feedback.errors.sysproxy.privilegeRequired',
   SYSPROXY_SYSTEM_CALL_FAILED:
     'settings.feedback.errors.sysproxy.systemCallFailed',
+  SYSPROXY_OWNER_CONFLICT: 'settings.feedback.errors.sysproxy.ownerConflict',
 }
 
 let nextId = 0

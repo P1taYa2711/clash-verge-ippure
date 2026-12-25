@@ -17,10 +17,15 @@ import { useVerge } from '@/hooks/use-verge'
 import {
   createLocalBackup,
   createWebdavBackup,
+  getLegacyMigrationStatus,
   importLocalBackup,
+  migrateLegacyConfig,
+  rollbackLegacyMigration,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { errorDetail, showNotice } from '@/services/notice-service'
+import { profilesQueryKey } from '@/services/profiles'
+import { revalidateQueries, useQuery } from '@/services/query-client'
 import { buildWebdavSignature, setWebdavStatus } from '@/services/webdav-status'
 
 import { useSettingDialog } from '../settings-search-context'
@@ -37,11 +42,19 @@ export function BackupViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const [open, setOpen] = useState(false)
   const [busyAction, setBusyAction] = useState<BackupSource | null>(null)
   const [localImporting, setLocalImporting] = useState(false)
+  const [migrationBusy, setMigrationBusy] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historySource, setHistorySource] = useState<BackupSource>('local')
   const [historyPage, setHistoryPage] = useState(0)
   const [webdavDialogOpen, setWebdavDialogOpen] = useState(false)
   const searchParentRef = useRef<'webdav' | 'history' | null>(null)
+  const { data: migrationStatus } = useQuery({
+    queryKey: ['legacyMigrationStatus'],
+    queryFn: getLegacyMigrationStatus,
+    enabled: open,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
   const closeSearchDetail = (detail: 'webdav' | 'history') => {
     if (detail === 'webdav') setWebdavDialogOpen(false)
     else setHistoryOpen(false)
@@ -51,6 +64,52 @@ export function BackupViewer({ ref }: { ref?: Ref<DialogRef> }) {
     }
   }
   const webdavSignature = buildWebdavSignature(verge)
+
+  const handleMigrateLegacy = useLockFn(async () => {
+    try {
+      setMigrationBusy(true)
+      const result = await mutate(() => migrateLegacyConfig(), {
+        id: 'migrate-legacy-config',
+        errorNotice: false,
+      })
+      await revalidateQueries([
+        ['legacyMigrationStatus'],
+        ['getVergeConfig'],
+        profilesQueryKey,
+      ])
+      if (result.ok) {
+        showNotice.success('layout.components.configMigration.success', {
+          count: result.value.migratedFilesCount,
+        })
+      }
+    } catch (error) {
+      console.error(error)
+      showNotice.error('layout.components.configMigration.failed', error)
+    } finally {
+      setMigrationBusy(false)
+    }
+  })
+
+  const handleRollbackLegacy = useLockFn(async () => {
+    try {
+      setMigrationBusy(true)
+      await mutate(() => rollbackLegacyMigration(), {
+        id: 'rollback-legacy-migration',
+        errorNotice: false,
+      })
+      await revalidateQueries([
+        ['legacyMigrationStatus'],
+        ['getVergeConfig'],
+        profilesQueryKey,
+      ])
+      showNotice.success('settings.modals.backup.migration.rollbackSuccess')
+    } catch (error) {
+      console.error(error)
+      showNotice.error('settings.modals.backup.migration.rollbackFailed', error)
+    } finally {
+      setMigrationBusy(false)
+    }
+  })
 
   useSettingDialog(ref, 'backup-viewer', open, () => ({
     open: () => setOpen(true),
@@ -287,6 +346,67 @@ export function BackupViewer({ ref }: { ref?: Ref<DialogRef> }) {
             ))}
           </List>
         </Stack>
+
+        {migrationStatus &&
+          !migrationStatus.isPortable &&
+          (migrationStatus.legacyFound || migrationStatus.canRollback) && (
+            <Stack
+              spacing={1}
+              sx={{
+                border: (theme) => `1px solid ${theme.palette.divider}`,
+                borderRadius: 2,
+                p: 2,
+              }}
+            >
+              <Typography variant="subtitle1">
+                {t('settings.modals.backup.migration.title')}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {migrationStatus.canRollback
+                  ? t('settings.modals.backup.migration.rollbackDescription')
+                  : t('settings.modals.backup.migration.description', {
+                      count: migrationStatus.legacyProfileCount,
+                    })}
+              </Typography>
+              {migrationStatus.legacyDir && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ wordBreak: 'break-all' }}
+                >
+                  {migrationStatus.legacyDir}
+                </Typography>
+              )}
+              <Stack
+                direction="row"
+                spacing={1}
+                useFlexGap
+                sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+              >
+                {migrationStatus.legacyFound &&
+                  !migrationStatus.hasMigrated && (
+                    <Button
+                      variant="contained"
+                      size="small"
+                      loading={migrationBusy}
+                      onClick={() => handleMigrateLegacy()}
+                    >
+                      {t('settings.modals.backup.migration.migrateAction')}
+                    </Button>
+                  )}
+                {migrationStatus.canRollback && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    loading={migrationBusy}
+                    onClick={() => handleRollbackLegacy()}
+                  >
+                    {t('settings.modals.backup.migration.rollbackAction')}
+                  </Button>
+                )}
+              </Stack>
+            </Stack>
+          )}
       </Stack>
 
       <BackupHistoryViewer

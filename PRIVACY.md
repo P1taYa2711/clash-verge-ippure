@@ -23,10 +23,12 @@ application reports to.
 - The application connects only to endpoints that you configure (proxy servers,
   subscription URLs, custom test targets, optional backup server) or to the
   third-party services explicitly listed in Section 4.
-- Two connections are enabled by default outside your own proxy configuration:
-  the **IP information & purity card** on the Home page (Section 4.5) and the
-  **application update check** (Section 4.3). Section 6 explains how to turn
-  both off and how to clear local data.
+- Only one connection outside your own proxy configuration is enabled by default:
+  the **IP information & purity card** on the Home page (Section 4.5). The
+  **application update check** (Section 4.3) is **disabled by default** until an
+  independent signed Clash 3D release channel is configured, and is always
+  disabled in the Portable edition. Section 6 explains how to turn automatic IP
+  checks off and how to clear local data.
 
 ## 2. Who is responsible
 
@@ -44,8 +46,13 @@ Application configuration and logs live in a single directory on Windows:
 
 | Mode | Location |
 | --- | --- |
-| Windows (installed) | `%APPDATA%\io.github.clash-verge-rev.clash-verge-rev` |
-| Windows (portable) | `.config\` next to the executable (when `.config\PORTABLE` is present) |
+| Windows (installed) | `%APPDATA%\io.github.p1taya2711.clash-3d` |
+| Windows (portable) | `.config\` next to the executable (when `.config\PORTABLE` or `PORTABLE` is present) |
+
+If an upstream Clash Verge Rev directory (`%APPDATA%\io.github.clash-verge-rev.clash-verge-rev`) is detected on first launch of the installed edition, Clash 3D offers an optional one-time migration that backs up the target directory first, copies allowlisted configuration files with SHA-256 and YAML verification, supports rollback from *Settings → Advanced → Backup Setting*, and **never modifies or deletes the upstream directory**.
+
+- **Protocol handler registration:** On Windows and Linux, the installed edition registers only the `clash-3d://` URI scheme by default so it does not overwrite an existing `clash://` registration. Incoming `clash://`, `clash-verge://`, and `clash-3d://` links remain supported when passed directly to Clash 3D. Portable mode does not register URI schemes.
+- **Portable auto-launch:** Auto-launch is disabled by default in Portable mode and includes residue detection and cleanup in *Settings → System Setting* for leftover Run registry entries or scheduled tasks.
 
 It contains:
 
@@ -109,16 +116,20 @@ your IP address and this request; it is the same request your browser would
 make. Requests can be sent directly, through the system proxy, or through the
 application's own proxy port, as configured per profile.
 
-### 4.3 Application update check — *enabled by default*
+### 4.3 Application update check — *disabled by default*
 
-Unless disabled, the application checks for newer releases on startup. Until an
-independent Clash 3D signed updater channel is configured (planned in a separate
-release-hardening phase), the inherited updater endpoints from Clash Verge Rev
-remain configurable in settings. The request carries standard HTTP metadata (IP
-address, `User-Agent`, and requested manifest URL); no unique identifier is
-generated or sent.
+Upstream Clash Verge Rev update endpoints, third-party update mirrors, and the
+upstream signing public key have been removed and blocked. Until the maintainer
+configures an independent signed Clash 3D release channel (HTTPS endpoint and
+minisign public key), Clash 3D performs **no automatic or manual application
+update network requests**.
 
-Disable it in *Settings → Miscellaneous → Auto Check Update*.
+- **Portable edition:** In-app updates and automatic checks are always disabled;
+  download new portable archives manually from
+  <https://github.com/P1taYa2711/clash-verge-ippure/releases>.
+- **Installed edition:** Once a signed Clash 3D channel is configured, update
+  checks will remain opt-in via *Settings → Miscellaneous → Auto Check Update*,
+  enforce signed versions, and reject downgrades.
 
 ### 4.4 Proxy core update — *user-initiated*
 
@@ -236,7 +247,10 @@ policies:
 
 - **Disable automatic IP checks:** toggle **Auto Refresh** off on the Home page
   IP card, or hide the IP card in Home page settings.
-- **Disable automatic update checks:** *Settings → Miscellaneous → Auto Check Update*.
+- **Application update checks:** disabled by default until an independent
+  signed Clash 3D release channel is configured (and always disabled in the
+  Portable edition). When a signed channel is configured, control automatic
+  checks via *Settings → Miscellaneous → Auto Check Update*.
 - **Control log retention:** *Settings → Miscellaneous → Auto Log Clean*, or
   manually delete `logs/` and `service-logs/` inside the application data
   directory.

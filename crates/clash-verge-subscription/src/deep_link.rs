@@ -8,7 +8,7 @@ pub struct SubscriptionLink<'a> {
 }
 
 pub fn decode_subscription_link(link: &Url) -> Option<SubscriptionLink<'_>> {
-    if !matches!(link.scheme(), "clash" | "clash-verge") {
+    if !matches!(link.scheme(), "clash" | "clash-verge" | "clash-3d") {
         return None;
     }
 
@@ -79,6 +79,11 @@ mod tests {
             Url::parse("clash-verge://install-config?url=https%253A%252F%252Fexample.invalid%252Fsub&name=Work")?;
         let link = decode_subscription_link(&encoded).expect("double-encoded subscription link");
         assert_eq!(link.url, "https://example.invalid/sub");
+
+        let clash_3d = Url::parse("clash-3d://install-config?url=https%3A%2F%2Fexample.invalid%2Fsub&name=Clash3D")?;
+        let link = decode_subscription_link(&clash_3d).expect("clash-3d subscription link");
+        assert_eq!(link.url, "https://example.invalid/sub");
+        assert_eq!(link.name.as_deref(), Some("Clash3D"));
         Ok(())
     }
 }
