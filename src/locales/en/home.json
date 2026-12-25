@@ -73,7 +73,8 @@
     "ipInfo": {
       "title": "IP Information",
       "actions": {
-        "moreInfo": "More Info"
+        "moreInfo": "More Info",
+        "checkNow": "Check Now"
       },
       "labels": {
         "ip": "IP",
@@ -83,31 +84,74 @@
         "location": "Location",
         "timezone": "Timezone",
         "autoRefresh": "Auto refresh",
-        "unknown": "Unknown"
+        "unknown": "Unknown",
+        "observedAt": "Checked",
+        "exitScope": "Exit Scope",
+        "addressFamily": "Address Family",
+        "justNow": "Just now",
+        "secondsAgo": "{{count}}s ago",
+        "minutesAgo": "{{count}}m ago"
+      },
+      "context": {
+        "requestExit": "Request Exit",
+        "directExit": "Direct Exit",
+        "globalExit": "Global Exit · {{node}}",
+        "ruleModeNote": "In Rule mode, different domains may route via different exits. This result reflects only the exit for this check request.",
+        "uncertainChainNote": "The active proxy chain cannot be statically pinned; this result applies only to the current check context."
+      },
+      "status": {
+        "exitChangedPending": "Exit changed, pending check",
+        "exitChangedDebouncing": "Exit changed, checking shortly..."
       },
       "moreInfo": {
         "title": "More Info",
         "country": "Country",
         "coordinates": "Coordinates",
         "provider": "Provider",
-        "fallbackProvider": "Fallback IP Service"
+        "providerSummary": "Sources (Display Only)",
+        "fallbackProvider": "Fallback IP Service",
+        "scoreSection": "Risk Score",
+        "typeSection": "Network Type",
+        "registrationSection": "Registration / Source",
+        "dualStackTitle": "Independent Address-Family Observation"
       },
       "errors": {
         "load": "Failed to get IP info",
         "loadWithDetails": "Failed to get IP info: {{message}}",
-        "noServices": "No IP detection services are available"
+        "noServices": "No IP detection services are available",
+        "proxyExitUnavailable": "Unable to confirm proxy exit",
+        "timeout": "IP check timed out (exceeded 15s)"
       },
       "purity": {
         "title": "IP Purity",
         "level": "Purity",
-        "scoreSummary": "Purity {{purity}}% · Risk {{risk}}",
+        "scoreSummary": "Converted Purity {{purity}}% · Risk {{risk}}",
+        "convertedHint": "App-converted (100 - risk score); provider scales are not cross-calibrated",
         "ipType": "Type",
         "ipSource": "Source",
         "residential": "Residential",
         "datacenter": "Datacenter",
+        "nonDatacenter": "Non-datacenter (unconfirmed)",
         "native": "Native IP",
         "broadcast": "Broadcast IP",
+        "countryMismatch": "Registration & Geo Mismatch",
         "unavailable": "IP purity check unavailable (using fallback IP service)",
+        "basisLabel": "Basis",
+        "rawValue": "Raw",
+        "scale": "Scale",
+        "mismatchTitle": "Ignored Mismatched Sources",
+        "basis": {
+          "provider": "Provider",
+          "local_inferred": "Local Inferred",
+          "unknown": "Unknown"
+        },
+        "mismatchReasons": {
+          "ip_mismatch": "Returned IP did not match primary observation",
+          "missing_target_ip": "Response omitted a verifiable target IP",
+          "invalid_target_ip": "Response target IP format was invalid",
+          "rir_range_mismatch": "RIR coverage does not include target IP",
+          "rir_missing_target": "RIR response omitted coverage target"
+        },
         "levels": {
           "pure": "Very Pure",
           "low": "Low Risk",

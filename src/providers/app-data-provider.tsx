@@ -7,10 +7,19 @@ import {
 
 import { resolveClashMode } from '@/hooks/clash-mode'
 import { useClashInfo, useRuntimeConfig } from '@/hooks/use-clash'
+import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
 import { getProxyView, getSystemProxy } from '@/services/cmds'
+import {
+  deriveIpCheckContext,
+  ipCheckController,
+} from '@/services/ip-check-controller'
 import { useQuery } from '@/services/query-client'
-import { useRunState } from '@/store/app-store-context'
+import {
+  useCoreEpoch,
+  useProfileUpdates,
+  useRunState,
+} from '@/store/app-store-context'
 import { resolveDisplayedMixedPort } from '@/utils/mixed-port'
 
 import {
@@ -104,6 +113,13 @@ export const AppDataProvider = ({
 
   // Store-owned run state; the event bus and the store's safety net write it.
   const runState = useRunState()
+  const coreEpoch = useCoreEpoch()
+  const profileUpdates = useProfileUpdates()
+  const {
+    profiles,
+    current: currentProfile,
+    isLoading: isProfilesLoading,
+  } = useProfiles()
   const isRunningModePending = runState == null
   const runningMode = runState?.mode
 
@@ -126,6 +142,53 @@ export const AppDataProvider = ({
     retriedConfigRef.current = true
     void refreshClashConfig()
   }, [runningMode, isClashConfigPending, clashConfig?.mode, refreshClashConfig])
+
+  const currentProfileUid = profiles?.current ?? currentProfile?.uid ?? null
+  const currentProfileRevision = currentProfileUid
+    ? (profileUpdates.updateRevisions.get(currentProfileUid) ?? 0)
+    : 0
+
+  const isIpContextReady =
+    !isRunningModePending &&
+    (runningMode === 'NotRunning' ||
+      (!isClashConfigPending &&
+        !isProxyViewPending &&
+        (profiles !== undefined || !isProfilesLoading)))
+
+  const ipCheckContext = useMemo(
+    () =>
+      deriveIpCheckContext({
+        profileUid: currentProfileUid,
+        profileName: currentProfile?.name ?? null,
+        profileUpdated: currentProfile?.updated ?? null,
+        profileUpdateRevision: currentProfileRevision,
+        mode: clashConfig?.mode ?? runtimeConfig?.mode ?? null,
+        proxyView,
+        rules: rulesData?.rules,
+        runningMode,
+        coreEpoch,
+        mixedPort: clashConfig?.mixedPort,
+        port: clashConfig?.port,
+      }),
+    [
+      currentProfileUid,
+      currentProfile?.name,
+      currentProfile?.updated,
+      currentProfileRevision,
+      clashConfig?.mode,
+      clashConfig?.mixedPort,
+      clashConfig?.port,
+      runtimeConfig?.mode,
+      proxyView,
+      rulesData?.rules,
+      runningMode,
+      coreEpoch,
+    ],
+  )
+
+  useEffect(() => {
+    ipCheckController.setContext(ipCheckContext, { ready: isIpContextReady })
+  }, [ipCheckContext, isIpContextReady])
 
   const refreshAll = useCallback(async () => {
     await Promise.all([

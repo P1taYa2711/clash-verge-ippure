@@ -93,6 +93,9 @@ const WHITELIST_KEYS = new Set([
   '_version',
 ])
 
+// Non-i18n dotted literals that collide with locale namespaces (e.g. legacy log archive prefix in init.rs).
+const IGNORED_KEYS = new Set(['service.legacy'])
+
 const MAX_PREVIEW_ENTRIES = 40
 const dynamicKeyCache = new Map()
 const fileUsageCache = new Map()
@@ -347,6 +350,7 @@ function addTemplatePrefixCandidate(
 function addKeyIfValid(key, usedKeys, baselineNamespaces, options = {}) {
   if (!key || typeof key !== 'string') return false
   if (!KEY_PATTERN.test(key)) return false
+  if (!options.forceNamespace && IGNORED_KEYS.has(key)) return false
   const namespace = getNamespaceFromKey(key)
   if (!namespace || IGNORED_KEY_PREFIXES.has(namespace)) return false
   if (!options.forceNamespace && !baselineNamespaces.has(namespace)) {

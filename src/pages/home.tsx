@@ -5,7 +5,6 @@ import {
   SpeedOutlined,
 } from '@mui/icons-material'
 import {
-  Box,
   Button,
   Checkbox,
   Dialog,
@@ -32,8 +31,6 @@ import { ProxyTunCard } from '@/components/home/proxy-tun-card'
 import { ModeSegmentedControl } from '@/components/shared/mode-segmented-control'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
-import { entry_lightweight_mode } from '@/services/cmds'
-import { openExternalUrl } from '@/utils/open-external-url'
 
 const preloadTestCard = () =>
   import('@/components/home/test-card').then((module) => ({

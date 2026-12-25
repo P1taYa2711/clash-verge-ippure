@@ -130,32 +130,61 @@ export interface TranslationResources {
         }
         ipInfo: {
           actions: {
+            checkNow: string
             moreInfo: string
+          }
+          context: {
+            directExit: string
+            globalExit: string
+            requestExit: string
+            ruleModeNote: string
+            uncertainChainNote: string
           }
           errors: {
             load: string
             loadWithDetails: string
             noServices: string
+            proxyExitUnavailable: string
+            timeout: string
           }
           labels: {
+            addressFamily: string
             asn: string
             autoRefresh: string
+            exitScope: string
             ip: string
             isp: string
+            justNow: string
             location: string
+            minutesAgo: string
+            observedAt: string
             org: string
+            secondsAgo: string
             timezone: string
             unknown: string
           }
           moreInfo: {
             coordinates: string
             country: string
+            dualStackTitle: string
             fallbackProvider: string
             provider: string
+            providerSummary: string
+            registrationSection: string
+            scoreSection: string
             title: string
+            typeSection: string
           }
           purity: {
+            basis: {
+              local_inferred: string
+              provider: string
+              unknown: string
+            }
+            basisLabel: string
             broadcast: string
+            convertedHint: string
+            countryMismatch: string
             datacenter: string
             ipSource: string
             ipType: string
@@ -167,11 +196,26 @@ export interface TranslationResources {
               pure: string
               unknown: string
             }
+            mismatchReasons: {
+              invalid_target_ip: string
+              ip_mismatch: string
+              missing_target_ip: string
+              rir_missing_target: string
+              rir_range_mismatch: string
+            }
+            mismatchTitle: string
             native: string
+            nonDatacenter: string
+            rawValue: string
             residential: string
+            scale: string
             scoreSummary: string
             title: string
             unavailable: string
+          }
+          status: {
+            exitChangedDebouncing: string
+            exitChangedPending: string
           }
           title: string
         }

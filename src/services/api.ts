@@ -6,25 +6,90 @@ import { debugLog } from '@/utils/debug'
 
 import { getRuntimeConfig } from './cmds'
 import {
-  detectIsBroadcast,
-  extractRirCountryFromRdap,
-  extractRirCountryFromRipeStat,
+  classifyRegistrationFromRir,
+  createBasicGeoObservation,
   hasCompletePurity,
   type IpInfo,
+  type IpPurityMismatch,
   IP_API_BASE,
   IP_API_FIELDS,
   IPPURE_API_URL,
   IPQUERY_API_BASE,
-  isIpv6Address,
   mergePurityInfo,
+  mergeSameIpObservation,
+  type ObservationMeta,
   parseIpApiResponse,
   parseIpPureResponse,
   parseIpQueryResponse,
   RDAP_IP_API_BASE,
   RIPESTAT_RIR_API_BASE,
+  verifyRirCountryFromRdap,
+  verifyRirCountryFromRipeStat,
+  verifySupplementTargetIp,
 } from './ip-purity'
 
-export type { IpInfo, IpPurityLevel } from './ip-purity'
+export type {
+  IpFieldBasis,
+  IpInfo,
+  IpNetworkTypeValue,
+  IpPurityLevel,
+  IpPurityMismatch,
+  IpRegistrationStatus,
+} from './ip-purity'
+
+export const IP_CHECK_TOTAL_TIMEOUT_MS = 15_000
+export const IP_CHECK_MAX_REQUESTS = 6
+
+export type IpCheckErrorCode =
+  | 'PROXY_PORT_UNAVAILABLE'
+  | 'ABORTED'
+  | 'TIMEOUT'
+  | 'ALL_SERVICES_FAILED'
+
+export class IpCheckError extends Error {
+  readonly code: IpCheckErrorCode
+
+  constructor(code: IpCheckErrorCode, message: string) {
+    super(message)
+    this.name = 'IpCheckError'
+    this.code = code
+  }
+}
+
+export interface IpCheckContextSummary {
+  identityKey: string
+  profileUid: string | null
+  profileName: string | null
+  mode: string
+  isRuleMode: boolean
+  chain: readonly string[]
+  chainUncertain: boolean
+  exitLabel: string | null
+}
+
+interface IpCheckDiagnostics {
+  requestCount: number
+  durationMs: number
+  budgetExhausted: boolean
+  timedOut: boolean
+}
+
+export interface IpCheckResult extends IpInfo {
+  lastFetchTs: number
+  /** Independent alternate address-family observation (e.g. IPv4 alongside IPv6). */
+  alternateObservation: IpInfo | null
+  /** Independent observations collected in this check round without cross-family merging. */
+  observations: readonly IpInfo[]
+  context: IpCheckContextSummary | null
+  diagnostics: IpCheckDiagnostics
+}
+
+export interface GetIpInfoOptions {
+  signal?: AbortSignal
+  context?: IpCheckContextSummary | null
+  maxRequests?: number
+  timeoutMs?: number
+}
 
 // Use a standard browser User-Agent so Cloudflare WAF in front of IPPure and
 // other GeoIP APIs does not challenge requests on shared/datacenter proxy IPs.
@@ -37,157 +102,313 @@ const JSON_REQUEST_HEADERS: Record<string, string> = {
   'User-Agent': BROWSER_USER_AGENT,
 }
 
+const MIN_REMAINING_MS_FOR_RETRY = 250
+
 const extractErrorMessage = (error: unknown): string | null =>
   error instanceof Error ? `${error.name}: ${error.message}`.trim() : null
+
+const formatEndpointForError = (url: string): string => {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return 'IP service'
+  }
+}
 
 const isRetryableHttpStatus = (status: number): boolean =>
   status === 408 || status === 425 || status === 429 || status >= 500
 
-const retryWithBackoff = async <T>(
-  fn: (bail: (error: unknown) => never) => Promise<T>,
-  retries: number,
-): Promise<T> => {
-  let bailed = false
-  const bail = (error: unknown): never => {
-    bailed = true
-    throw error
+const isAbortLikeError = (error: unknown): boolean =>
+  (error instanceof IpCheckError && error.code === 'ABORTED') ||
+  (error instanceof Error && error.name === 'AbortError')
+
+const parseRetryAfterMs = (
+  headerValue: string | null | undefined,
+  nowMs: number,
+): number | null => {
+  if (!headerValue) return null
+  const trimmed = headerValue.trim()
+  if (!trimmed) return null
+
+  if (/^\d+$/.test(trimmed)) {
+    return Number.parseInt(trimmed, 10) * 1000
   }
 
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn(bail)
-    } catch (error) {
-      if (bailed || attempt >= retries) throw error
+  const targetDateMs = Date.parse(trimmed)
+  if (Number.isFinite(targetDateMs)) {
+    return Math.max(0, targetDateMs - nowMs)
+  }
 
-      const delay = Math.min(
-        Math.round((Math.random() + 1) * 700 * 2 ** attempt),
-        3000,
-      )
-      await new Promise((resolve) => setTimeout(resolve, delay))
+  return null
+}
+
+const abortableSleep = (ms: number, signal?: AbortSignal): Promise<void> => {
+  if (signal?.aborted) {
+    return Promise.reject(new IpCheckError('ABORTED', 'IP check aborted'))
+  }
+  if (ms <= 0) {
+    return Promise.resolve()
+  }
+
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timerId)
+      reject(new IpCheckError('ABORTED', 'IP check aborted'))
     }
+    const timerId = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+class RequestBudget {
+  readonly startedAt: number
+  readonly deadlineAt: number
+  readonly maxRequests: number
+  readonly signal?: AbortSignal
+  usedRequests = 0
+  timedOut = false
+
+  constructor(options: {
+    timeoutMs: number
+    maxRequests: number
+    signal?: AbortSignal
+  }) {
+    this.startedAt = Date.now()
+    this.deadlineAt = this.startedAt + options.timeoutMs
+    this.maxRequests = Math.max(1, options.maxRequests)
+    this.signal = options.signal
+  }
+
+  remainingMs(): number {
+    return Math.max(0, this.deadlineAt - Date.now())
+  }
+
+  get budgetExhausted(): boolean {
+    return this.usedRequests >= this.maxRequests
+  }
+
+  assertNotAborted(): void {
+    if (this.signal?.aborted) {
+      throw new IpCheckError('ABORTED', 'IP check aborted')
+    }
+  }
+
+  canMakeRequest(): boolean {
+    if (this.signal?.aborted) return false
+    if (this.usedRequests >= this.maxRequests) return false
+    if (this.remainingMs() <= 0) {
+      this.timedOut = true
+      return false
+    }
+    return true
+  }
+
+  consumeRequest(): number {
+    this.assertNotAborted()
+    const remaining = this.remainingMs()
+    if (remaining <= 0) {
+      this.timedOut = true
+      throw new IpCheckError(
+        'TIMEOUT',
+        i18n.t(($) => $.home.components.ipInfo.errors.timeout),
+      )
+    }
+    if (this.usedRequests >= this.maxRequests) {
+      throw new Error('Request budget exhausted')
+    }
+    this.usedRequests += 1
+    return remaining
   }
 }
 
 interface ServiceConfig {
+  name: string
   url: string
-  mapping: (data: any) => IpInfo
+  ipv4Only?: boolean
+  parse: (data: Record<string, unknown>, meta: ObservationMeta) => IpInfo | null
 }
 
-// Fallback basic IP detection services (IPv4-only endpoint included for dual-stack resolution)
+// Fallback basic IP detection services (IPv4-only endpoint first for dual-stack probing)
 const IP_CHECK_SERVICES: ServiceConfig[] = [
   {
+    name: 'ip.sb (IPv4)',
     url: 'https://api-ipv4.ip.sb/geoip',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
-      organization: data.organization || data.isp || '',
-      asn: data.asn || 0,
-      asn_organization: data.asn_organization || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone || '',
-    }),
+    ipv4Only: true,
+    parse: (data, meta) =>
+      createBasicGeoObservation(
+        {
+          ip: data.ip,
+          country_code: data.country_code,
+          country: data.country,
+          region: data.region,
+          city: data.city,
+          organization: data.organization ?? data.isp,
+          asn: data.asn,
+          asn_organization: data.asn_organization,
+          longitude: data.longitude,
+          latitude: data.latitude,
+          timezone: data.timezone,
+        },
+        'ip.sb',
+        meta,
+      ),
   },
   {
+    name: 'ip.sb',
     url: 'https://api.ip.sb/geoip',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
-      organization: data.organization || data.isp || '',
-      asn: data.asn || 0,
-      asn_organization: data.asn_organization || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone || '',
-    }),
+    parse: (data, meta) =>
+      createBasicGeoObservation(
+        {
+          ip: data.ip,
+          country_code: data.country_code,
+          country: data.country,
+          region: data.region,
+          city: data.city,
+          organization: data.organization ?? data.isp,
+          asn: data.asn,
+          asn_organization: data.asn_organization,
+          longitude: data.longitude,
+          latitude: data.latitude,
+          timezone: data.timezone,
+        },
+        'ip.sb',
+        meta,
+      ),
   },
   {
+    name: 'ipapi.co',
     url: 'https://ipapi.co/json',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
-      country: data.country_name || '',
-      region: data.region || '',
-      city: data.city || '',
-      organization: data.org || '',
-      asn: data.asn
-        ? Number.parseInt(String(data.asn).replace('AS', ''), 10) || 0
-        : 0,
-      asn_organization: data.org || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone || '',
-    }),
+    parse: (data, meta) =>
+      createBasicGeoObservation(
+        {
+          ip: data.ip,
+          country_code: data.country_code,
+          country: data.country_name,
+          region: data.region,
+          city: data.city,
+          organization: data.org,
+          asn: data.asn,
+          asn_organization: data.org,
+          longitude: data.longitude,
+          latitude: data.latitude,
+          timezone: data.timezone,
+        },
+        'ipapi.co',
+        meta,
+      ),
   },
   {
+    name: 'ipapi.is',
     url: 'https://api.ipapi.is/',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.location?.country_code || '',
-      country: data.location?.country || '',
-      region: data.location?.state || '',
-      city: data.location?.city || '',
-      organization: data.asn?.org || data.company?.name || '',
-      asn: data.asn?.asn || 0,
-      asn_organization: data.asn?.org || '',
-      longitude: data.location?.longitude || 0,
-      latitude: data.location?.latitude || 0,
-      timezone: data.location?.timezone || '',
-    }),
+    parse: (data, meta) => {
+      const location =
+        data.location && typeof data.location === 'object'
+          ? (data.location as Record<string, unknown>)
+          : {}
+      const asn =
+        data.asn && typeof data.asn === 'object'
+          ? (data.asn as Record<string, unknown>)
+          : {}
+      const company =
+        data.company && typeof data.company === 'object'
+          ? (data.company as Record<string, unknown>)
+          : {}
+      return createBasicGeoObservation(
+        {
+          ip: data.ip,
+          country_code: location.country_code,
+          country: location.country,
+          region: location.state,
+          city: location.city,
+          organization: asn.org ?? company.name,
+          asn: asn.asn,
+          asn_organization: asn.org,
+          longitude: location.longitude,
+          latitude: location.latitude,
+          timezone: location.timezone,
+        },
+        'ipapi.is',
+        meta,
+      )
+    },
   },
   {
+    name: 'ipwho.is',
     url: 'https://ipwho.is/',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
-      organization: data.connection?.org || data.connection?.isp || '',
-      asn: data.connection?.asn || 0,
-      asn_organization: data.connection?.isp || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone?.id || '',
-    }),
+    parse: (data, meta) => {
+      const connection =
+        data.connection && typeof data.connection === 'object'
+          ? (data.connection as Record<string, unknown>)
+          : {}
+      const timezone =
+        data.timezone && typeof data.timezone === 'object'
+          ? (data.timezone as Record<string, unknown>)
+          : {}
+      return createBasicGeoObservation(
+        {
+          ip: data.ip,
+          country_code: data.country_code,
+          country: data.country,
+          region: data.region,
+          city: data.city,
+          organization: connection.org ?? connection.isp,
+          asn: connection.asn,
+          asn_organization: connection.isp,
+          longitude: data.longitude,
+          latitude: data.latitude,
+          timezone: timezone.id,
+        },
+        'ipwho.is',
+        meta,
+      )
+    },
   },
   {
+    name: 'skk.moe',
     url: 'https://ip.api.skk.moe/cf-geoip',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
-      organization: data.asOrg || '',
-      asn: data.asn || 0,
-      asn_organization: data.asOrg || '',
-      longitude: data.longitude || 0,
-      latitude: data.latitude || 0,
-      timezone: data.timezone || '',
-    }),
+    parse: (data, meta) =>
+      createBasicGeoObservation(
+        {
+          ip: data.ip,
+          country_code: data.country,
+          country: data.country,
+          region: data.region,
+          city: data.city,
+          organization: data.asOrg,
+          asn: data.asn,
+          asn_organization: data.asOrg,
+          longitude: data.longitude,
+          latitude: data.latitude,
+          timezone: data.timezone,
+        },
+        'skk.moe',
+        meta,
+      ),
   },
   {
+    name: 'geojs.io',
     url: 'https://get.geojs.io/v1/ip/geo.json',
-    mapping: (data) => ({
-      ip: data.ip || '',
-      country_code: data.country_code || '',
-      country: data.country || '',
-      region: data.region || '',
-      city: data.city || '',
-      organization: data.organization_name || '',
-      asn: data.asn || 0,
-      asn_organization: data.organization_name || '',
-      longitude: Number(data.longitude) || 0,
-      latitude: Number(data.latitude) || 0,
-      timezone: data.timezone || '',
-    }),
+    parse: (data, meta) =>
+      createBasicGeoObservation(
+        {
+          ip: data.ip,
+          country_code: data.country_code,
+          country: data.country,
+          region: data.region,
+          city: data.city,
+          organization: data.organization_name,
+          asn: data.asn,
+          asn_organization: data.organization_name,
+          longitude: data.longitude,
+          latitude: data.latitude,
+          timezone: data.timezone,
+        },
+        'geojs.io',
+        meta,
+      ),
   },
 ]
 
@@ -264,17 +485,42 @@ const resolveProxyBasicAuth = async (
   }
 }
 
-type ProxyOption = Awaited<ReturnType<typeof resolveIpProxy>>
+type ProxyOption = {
+  all: string | { url: string; basicAuth: ProxyBasicAuth }
+}
 
-const resolveIpProxy = async () => {
-  const { mixedPort, port, allowLan, bindAddress, authentication } =
-    await getBaseConfig()
-  const activePort = mixedPort || port
-  if (!activePort) {
-    return undefined
+const resolveIpProxy = async (signal?: AbortSignal): Promise<ProxyOption> => {
+  if (signal?.aborted) {
+    throw new IpCheckError('ABORTED', 'IP check aborted')
   }
 
-  const proxyUrl = `http://${getProxyHost(allowLan, bindAddress)}:${activePort}`
+  let baseConfig: Awaited<ReturnType<typeof getBaseConfig>>
+  try {
+    baseConfig = await getBaseConfig()
+  } catch (error) {
+    if (signal?.aborted || isAbortLikeError(error)) {
+      throw new IpCheckError('ABORTED', 'IP check aborted')
+    }
+    throw new IpCheckError(
+      'PROXY_PORT_UNAVAILABLE',
+      i18n.t(($) => $.home.components.ipInfo.errors.proxyExitUnavailable),
+    )
+  }
+
+  if (signal?.aborted) {
+    throw new IpCheckError('ABORTED', 'IP check aborted')
+  }
+
+  const { mixedPort, port, allowLan, bindAddress, authentication } = baseConfig
+  const activePort = mixedPort || port
+  if (!activePort) {
+    throw new IpCheckError(
+      'PROXY_PORT_UNAVAILABLE',
+      i18n.t(($) => $.home.components.ipInfo.errors.proxyExitUnavailable),
+    )
+  }
+
+  const proxyUrl = `http://${getProxyHost(allowLan, bindAddress || '')}:${activePort}`
   const enabledAuthentication = authentication ?? []
 
   if (enabledAuthentication.length === 0) {
@@ -287,334 +533,540 @@ const resolveIpProxy = async () => {
   }
 }
 
-const fetchJson = async (
+const fetchJsonWithBudget = async (
   url: string,
   proxy: ProxyOption,
-  timeoutMs: number,
-  retries = 0,
-): Promise<unknown> =>
-  retryWithBackoff(async (bail) => {
-    const timeoutController = new AbortController()
+  budget: RequestBudget,
+  preferredTimeoutMs: number,
+  maxRetries = 0,
+): Promise<unknown> => {
+  for (let attempt = 0; ; attempt++) {
+    const remainingBeforeRequest = budget.consumeRequest()
+    const effectiveTimeout = Math.min(
+      preferredTimeoutMs,
+      remainingBeforeRequest,
+    )
+
+    const attemptController = new AbortController()
+    let timedOutThisAttempt = false
+
+    const onCallerAbort = () => {
+      attemptController.abort()
+    }
+    budget.signal?.addEventListener('abort', onCallerAbort, { once: true })
+
     const timeoutId = setTimeout(() => {
-      timeoutController.abort()
-    }, timeoutMs)
+      timedOutThisAttempt = true
+      attemptController.abort()
+    }, effectiveTimeout)
 
     try {
       const response = await fetch(url, {
         method: 'GET',
-        ...(proxy ? { proxy } : {}),
-        signal: timeoutController.signal,
-        connectTimeout: timeoutMs,
+        proxy,
+        signal: attemptController.signal,
+        connectTimeout: effectiveTimeout,
         headers: JSON_REQUEST_HEADERS,
       })
 
+      const endpointLabel = formatEndpointForError(url)
+
       if (!response.ok) {
-        const error = new Error(`HTTP ${response.status} from ${url}`)
-        if (isRetryableHttpStatus(response.status)) {
-          throw error
+        const httpError = new Error(
+          `HTTP ${response.status} from ${endpointLabel}`,
+        )
+        const canRetry =
+          attempt < maxRetries &&
+          isRetryableHttpStatus(response.status) &&
+          budget.canMakeRequest()
+
+        if (!canRetry) {
+          throw httpError
         }
-        return bail(error)
+
+        const retryAfterMs =
+          response.status === 429
+            ? parseRetryAfterMs(
+                response.headers?.get?.('retry-after'),
+                Date.now(),
+              )
+            : null
+        const backoffMs = retryAfterMs ?? Math.min(700 * 2 ** attempt, 2000)
+
+        if (backoffMs + MIN_REMAINING_MS_FOR_RETRY >= budget.remainingMs()) {
+          throw httpError
+        }
+
+        await abortableSleep(backoffMs, budget.signal)
+        continue
       }
 
       try {
         return await response.json()
       } catch {
-        return bail(new Error(`Invalid JSON response from ${url}`))
-      }
-    } finally {
-      clearTimeout(timeoutId)
-    }
-  }, retries)
-
-const mergeBaseGeoFields = (primary: IpInfo, fallback: IpInfo): IpInfo => ({
-  ...primary,
-  country_code: primary.country_code || fallback.country_code,
-  country: primary.country || fallback.country,
-  region: primary.region || fallback.region,
-  city: primary.city || fallback.city,
-  organization: primary.organization || fallback.organization,
-  asn: primary.asn || fallback.asn,
-  asn_organization: primary.asn_organization || fallback.asn_organization,
-  longitude: primary.longitude || fallback.longitude,
-  latitude: primary.latitude || fallback.latitude,
-  timezone: primary.timezone || fallback.timezone,
-})
-
-const fetchIpQueryByIp = async (
-  ip: string | null,
-  proxy: ProxyOption,
-  timeoutMs: number,
-) => {
-  const url = ip
-    ? `${IPQUERY_API_BASE}/${encodeURIComponent(ip)}?format=json`
-    : `${IPQUERY_API_BASE}/?format=json`
-  const data = await fetchJson(url, proxy, timeoutMs, 1)
-  return parseIpQueryResponse(data)
-}
-
-const fetchIpApiByIp = async (
-  ip: string | null,
-  proxy: ProxyOption,
-  timeoutMs: number,
-) => {
-  const path = ip ? `/${encodeURIComponent(ip)}` : '/'
-  const url = `${IP_API_BASE}${path}?fields=${IP_API_FIELDS}`
-  const data = await fetchJson(url, proxy, timeoutMs, 1)
-  return parseIpApiResponse(data)
-}
-
-const fetchRirCountryCode = async (
-  ip: string,
-  proxy: ProxyOption,
-  timeoutMs: number,
-): Promise<string | null> => {
-  try {
-    const ripeUrl = `${RIPESTAT_RIR_API_BASE}?resource=${encodeURIComponent(ip)}&lod=2`
-    const ripeData = await fetchJson(ripeUrl, proxy, timeoutMs, 0)
-    const ripeCountry = extractRirCountryFromRipeStat(ripeData)
-    if (ripeCountry) return ripeCountry
-  } catch (error) {
-    debugLog('RIPEstat RIR lookup failed, trying RDAP fallback', error)
-  }
-
-  try {
-    const rdapUrl = `${RDAP_IP_API_BASE}/${encodeURIComponent(ip)}`
-    const rdapData = await fetchJson(rdapUrl, proxy, timeoutMs, 0)
-    return extractRirCountryFromRdap(rdapData)
-  } catch (error) {
-    debugLog('RDAP RIR lookup failed', error)
-    return null
-  }
-}
-
-const enrichMissingPurity = async (
-  baseInfo: IpInfo,
-  proxy: ProxyOption,
-  alreadyQueried: { ipQuery: boolean; ipApi: boolean },
-): Promise<IpInfo> => {
-  if (hasCompletePurity(baseInfo.purity)) {
-    return baseInfo
-  }
-
-  const enrichTimeout = 6000
-  const needsScoreOrType =
-    baseInfo.purity?.fraudScore == null ||
-    baseInfo.purity?.isResidential == null
-  const needsBroadcast =
-    baseInfo.purity?.isBroadcast == null && Boolean(baseInfo.country_code)
-
-  let enrichedInfo = baseInfo
-
-  const [scoreTypeResult, rirCountryResult] = await Promise.allSettled([
-    needsScoreOrType
-      ? (async () => {
-          let merged = enrichedInfo
-          if (!alreadyQueried.ipQuery) {
-            try {
-              const ipQuery = await fetchIpQueryByIp(
-                baseInfo.ip,
-                proxy,
-                enrichTimeout,
-              )
-              if (ipQuery) {
-                merged = {
-                  ...mergeBaseGeoFields(merged, ipQuery),
-                  purity: mergePurityInfo(merged.purity, ipQuery.purity),
-                }
-              }
-            } catch (error) {
-              debugLog('IPQuery purity enrichment failed', error)
-            }
-          }
-
-          const stillNeedsScoreOrType =
-            merged.purity?.fraudScore == null ||
-            merged.purity?.isResidential == null
-          if (stillNeedsScoreOrType && !alreadyQueried.ipApi) {
-            try {
-              const ipApi = await fetchIpApiByIp(
-                baseInfo.ip,
-                proxy,
-                enrichTimeout,
-              )
-              if (ipApi) {
-                merged = {
-                  ...mergeBaseGeoFields(merged, ipApi),
-                  purity: mergePurityInfo(merged.purity, ipApi.purity),
-                }
-              }
-            } catch (error) {
-              debugLog('IP-API purity enrichment failed', error)
-            }
-          }
-
-          return merged
-        })()
-      : Promise.resolve(enrichedInfo),
-    needsBroadcast
-      ? fetchRirCountryCode(baseInfo.ip, proxy, enrichTimeout)
-      : Promise.resolve<string | null>(null),
-  ])
-
-  if (scoreTypeResult.status === 'fulfilled') {
-    enrichedInfo = scoreTypeResult.value
-  }
-
-  if (rirCountryResult.status === 'fulfilled' && rirCountryResult.value) {
-    const isBroadcast = detectIsBroadcast(
-      enrichedInfo.country_code,
-      rirCountryResult.value,
-    )
-    if (isBroadcast !== null) {
-      enrichedInfo = {
-        ...enrichedInfo,
-        purity: mergePurityInfo(enrichedInfo.purity, {
-          isBroadcast,
-          provider: 'RIR',
-        }),
-      }
-    }
-  }
-
-  return enrichedInfo
-}
-
-// Fetch current exit IP, geolocation, and purity attributes (IPPure first, with
-// IPv4 exit resolution and multi-source IPQuery / IP-API / RIR fallback enrichment).
-export const getIpInfo = async (): Promise<
-  IpInfo & { lastFetchTs: number }
-> => {
-  const ippureTimeout = 10_000
-  const serviceTimeout = 6000
-
-  let lastError: unknown = null
-  const proxy = await resolveIpProxy()
-  const queried = { ipQuery: false, ipApi: false }
-  let baseInfo: IpInfo | null = null
-
-  // 1. Primary: IPPure returns IP geolocation + fraudScore + residential/broadcast in one call.
-  try {
-    debugLog(`Trying IPPure purity API: ${IPPURE_API_URL}`)
-    const data = await fetchJson(IPPURE_API_URL, proxy, ippureTimeout, 1)
-    const parsed = parseIpPureResponse(data)
-    if (parsed) {
-      if (hasCompletePurity(parsed.purity)) {
-        debugLog(`IPPure purity check succeeded: ${parsed.ip}`)
-        return Object.assign(parsed, { lastFetchTs: Date.now() })
-      }
-
-      // IPPure frequently omits fraudScore/isResidential/isBroadcast on IPv6 exits.
-      // Probe an IPv4-only GeoIP endpoint first so IPQuery + RIR can score the IPv4 exit.
-      if (isIpv6Address(parsed.ip)) {
-        debugLog(
-          `IPPure returned IPv6 (${parsed.ip}) without complete purity data; probing IPv4 exit`,
-        )
-        const ipv4Service = IP_CHECK_SERVICES[0]
-        try {
-          const ipv4Raw = (await fetchJson(
-            ipv4Service.url,
-            proxy,
-            serviceTimeout,
-            0,
-          )) as Record<string, unknown>
-          if (
-            ipv4Raw &&
-            typeof ipv4Raw.ip === 'string' &&
-            ipv4Raw.ip.trim() &&
-            !isIpv6Address(ipv4Raw.ip)
-          ) {
-            baseInfo = ipv4Service.mapping(ipv4Raw)
-          }
-        } catch (ipv4Error) {
-          debugLog('IPv4 probe via api-ipv4.ip.sb failed', ipv4Error)
-        }
-
-        if (!baseInfo) {
-          try {
-            queried.ipApi = true
-            const ipv4FromIpApi = await fetchIpApiByIp(
-              null,
-              proxy,
-              serviceTimeout,
-            )
-            if (ipv4FromIpApi && !isIpv6Address(ipv4FromIpApi.ip)) {
-              baseInfo = ipv4FromIpApi
-            }
-          } catch (ipv4Error) {
-            debugLog('IPv4 probe via IP-API failed', ipv4Error)
-          }
-        }
-      }
-
-      baseInfo ??= parsed
-    }
-  } catch (error) {
-    debugLog(
-      'IPPure check failed, falling back to secondary purity APIs',
-      error,
-    )
-    lastError = error
-  }
-
-  // 2. Secondary purity-capable providers when IPPure failed outright.
-  if (!baseInfo) {
-    try {
-      queried.ipQuery = true
-      const ipQuery = await fetchIpQueryByIp(null, proxy, serviceTimeout)
-      if (ipQuery) {
-        baseInfo = ipQuery
+        throw new Error(`Invalid JSON response from ${endpointLabel}`)
       }
     } catch (error) {
+      if (budget.signal?.aborted || isAbortLikeError(error)) {
+        if (timedOutThisAttempt && !budget.signal?.aborted) {
+          if (budget.remainingMs() <= 0) {
+            budget.timedOut = true
+            throw new IpCheckError(
+              'TIMEOUT',
+              i18n.t(($) => $.home.components.ipInfo.errors.timeout),
+            )
+          }
+          const timeoutError = new Error(
+            `Request timed out for ${formatEndpointForError(url)}`,
+          )
+          if (attempt < maxRetries && budget.canMakeRequest()) {
+            const backoffMs = Math.min(700 * 2 ** attempt, 2000)
+            if (backoffMs + MIN_REMAINING_MS_FOR_RETRY < budget.remainingMs()) {
+              await abortableSleep(backoffMs, budget.signal)
+              continue
+            }
+          }
+          throw timeoutError
+        }
+        throw new IpCheckError('ABORTED', 'IP check aborted')
+      }
+
+      const isHttpOrParseError =
+        error instanceof Error &&
+        (error.message.startsWith('HTTP ') ||
+          error.message.startsWith('Invalid JSON response'))
+      if (
+        isHttpOrParseError ||
+        attempt >= maxRetries ||
+        !budget.canMakeRequest()
+      ) {
+        throw error
+      }
+
+      const backoffMs = Math.min(700 * 2 ** attempt, 2000)
+      if (backoffMs + MIN_REMAINING_MS_FOR_RETRY >= budget.remainingMs()) {
+        throw error
+      }
+
+      await abortableSleep(backoffMs, budget.signal)
+    } finally {
+      clearTimeout(timeoutId)
+      budget.signal?.removeEventListener('abort', onCallerAbort)
+    }
+  }
+}
+
+const appendMismatch = (
+  observation: IpInfo,
+  mismatch: IpPurityMismatch,
+): IpInfo => ({
+  ...observation,
+  mismatches: [...observation.mismatches, mismatch],
+})
+
+const enrichObservationScoreAndType = async (
+  observation: IpInfo,
+  proxy: ProxyOption,
+  budget: RequestBudget,
+  meta: ObservationMeta,
+  queried: { ipQuery: boolean; ipApi: boolean },
+): Promise<IpInfo> => {
+  let current = observation
+
+  const needsIpQuery =
+    !queried.ipQuery &&
+    (current.purity.score.riskScore === null ||
+      current.purity.networkType.value === 'unknown')
+
+  if (needsIpQuery && budget.canMakeRequest()) {
+    try {
+      const url = `${IPQUERY_API_BASE}/${encodeURIComponent(current.normalizedIp)}?format=json`
+      const rawData = await fetchJsonWithBudget(url, proxy, budget, 5000, 0)
+      const rawIp =
+        rawData && typeof rawData === 'object'
+          ? (rawData as Record<string, unknown>).ip
+          : undefined
+      const targetMismatch = verifySupplementTargetIp(
+        rawIp,
+        current.normalizedIp,
+        'IPQuery',
+      )
+      if (targetMismatch) {
+        current = appendMismatch(current, targetMismatch)
+      } else {
+        const parsed = parseIpQueryResponse(rawData, meta)
+        if (parsed) {
+          current = mergeSameIpObservation(current, parsed).merged
+        }
+      }
+    } catch (error) {
+      if (isAbortLikeError(error)) throw error
+      debugLog('IPQuery purity enrichment failed', error)
+    }
+  }
+
+  // IP-API never provides a numeric score, so only call it when networkType is still unknown.
+  const needsIpApi =
+    !queried.ipApi && current.purity.networkType.value === 'unknown'
+
+  if (needsIpApi && budget.canMakeRequest()) {
+    try {
+      const url = `${IP_API_BASE}/${encodeURIComponent(current.normalizedIp)}?fields=${IP_API_FIELDS}`
+      const rawData = await fetchJsonWithBudget(url, proxy, budget, 5000, 0)
+      if (
+        rawData &&
+        typeof rawData === 'object' &&
+        (rawData as Record<string, unknown>).status === 'success'
+      ) {
+        const rawIp = (rawData as Record<string, unknown>).query
+        const targetMismatch = verifySupplementTargetIp(
+          rawIp,
+          current.normalizedIp,
+          'IP-API',
+        )
+        if (targetMismatch) {
+          current = appendMismatch(current, targetMismatch)
+        } else {
+          const parsed = parseIpApiResponse(rawData, meta)
+          if (parsed) {
+            current = mergeSameIpObservation(current, parsed).merged
+          }
+        }
+      }
+    } catch (error) {
+      if (isAbortLikeError(error)) throw error
+      debugLog('IP-API purity enrichment failed', error)
+    }
+  }
+
+  return current
+}
+
+const enrichObservationRegistration = async (
+  observation: IpInfo,
+  proxy: ProxyOption,
+  budget: RequestBudget,
+  allowRdapFallback: boolean,
+): Promise<IpInfo> => {
+  if (
+    observation.purity.registration.status !== 'unknown' ||
+    !observation.country_code
+  ) {
+    return observation
+  }
+
+  let current = observation
+
+  if (budget.canMakeRequest()) {
+    try {
+      const ripeUrl = `${RIPESTAT_RIR_API_BASE}?resource=${encodeURIComponent(current.normalizedIp)}&lod=2`
+      const ripeData = await fetchJsonWithBudget(
+        ripeUrl,
+        proxy,
+        budget,
+        5000,
+        0,
+      )
+      const verified = verifyRirCountryFromRipeStat(
+        ripeData,
+        current.normalizedIp,
+      )
+      if (verified.mismatch) {
+        current = appendMismatch(current, verified.mismatch)
+      } else if (verified.countryCode) {
+        const registration = classifyRegistrationFromRir(
+          current.country_code,
+          verified.countryCode,
+          'RIPEstat',
+        )
+        if (registration.status !== 'unknown') {
+          return {
+            ...current,
+            purity: mergePurityInfo(current.purity, {
+              registration,
+              fallbackProvider: current.baseProvider,
+            }),
+          }
+        }
+      }
+    } catch (error) {
+      if (isAbortLikeError(error)) throw error
+      debugLog('RIPEstat RIR lookup failed', error)
+    }
+  }
+
+  if (allowRdapFallback && budget.canMakeRequest()) {
+    try {
+      const rdapUrl = `${RDAP_IP_API_BASE}/${encodeURIComponent(current.normalizedIp)}`
+      const rdapData = await fetchJsonWithBudget(
+        rdapUrl,
+        proxy,
+        budget,
+        5000,
+        0,
+      )
+      const verified = verifyRirCountryFromRdap(rdapData, current.normalizedIp)
+      if (verified.mismatch) {
+        current = appendMismatch(current, verified.mismatch)
+      } else if (verified.countryCode) {
+        const registration = classifyRegistrationFromRir(
+          current.country_code,
+          verified.countryCode,
+          'RDAP',
+        )
+        if (registration.status !== 'unknown') {
+          return {
+            ...current,
+            purity: mergePurityInfo(current.purity, {
+              registration,
+              fallbackProvider: current.baseProvider,
+            }),
+          }
+        }
+      }
+    } catch (error) {
+      if (isAbortLikeError(error)) throw error
+      debugLog('RDAP RIR lookup failed', error)
+    }
+  }
+
+  return current
+}
+
+const enrichObservation = async (
+  observation: IpInfo,
+  proxy: ProxyOption,
+  budget: RequestBudget,
+  meta: ObservationMeta,
+  queried: { ipQuery: boolean; ipApi: boolean },
+  allowRdapFallback: boolean,
+): Promise<IpInfo> => {
+  if (hasCompletePurity(observation.purity) || !budget.canMakeRequest()) {
+    return observation
+  }
+
+  const needsScoreOrType =
+    (!queried.ipQuery &&
+      (observation.purity.score.riskScore === null ||
+        observation.purity.networkType.value === 'unknown')) ||
+    (!queried.ipApi && observation.purity.networkType.value === 'unknown')
+  const needsRegistration =
+    observation.purity.registration.status === 'unknown' &&
+    Boolean(observation.country_code)
+
+  const [scoreTypeSettled, rirSettled] = await Promise.allSettled([
+    needsScoreOrType
+      ? enrichObservationScoreAndType(observation, proxy, budget, meta, queried)
+      : Promise.resolve(observation),
+    needsRegistration
+      ? enrichObservationRegistration(
+          observation,
+          proxy,
+          budget,
+          allowRdapFallback,
+        )
+      : Promise.resolve(observation),
+  ])
+
+  budget.assertNotAborted()
+
+  let combined =
+    scoreTypeSettled.status === 'fulfilled'
+      ? scoreTypeSettled.value
+      : observation
+
+  if (rirSettled.status === 'fulfilled') {
+    const rirObs = rirSettled.value
+    const rirMismatches = rirObs.mismatches.slice(observation.mismatches.length)
+    combined = {
+      ...combined,
+      purity: mergePurityInfo(combined.purity, {
+        registration: rirObs.purity.registration,
+        fallbackProvider: combined.baseProvider,
+      }),
+      mismatches: [...combined.mismatches, ...rirMismatches],
+    }
+  }
+
+  return combined
+}
+
+let checkCounter = 0
+
+const buildCheckResult = (
+  primary: IpInfo,
+  alternate: IpInfo | null,
+  budget: RequestBudget,
+  context: IpCheckContextSummary | null,
+): IpCheckResult => ({
+  ...primary,
+  lastFetchTs: primary.observedAt,
+  alternateObservation: alternate,
+  observations: alternate ? [primary, alternate] : [primary],
+  context,
+  diagnostics: {
+    requestCount: budget.usedRequests,
+    durationMs: Math.max(0, Date.now() - budget.startedAt),
+    budgetExhausted: budget.budgetExhausted,
+    timedOut: budget.timedOut,
+  },
+})
+
+// Fetch current exit IP, geolocation, and provenance-tracked purity attributes.
+// Enforces proxy-only routing, same-IP merging, independent IPv6/IPv4 storage,
+// a 15-second round deadline, and a hard cap of 6 total HTTP requests.
+export const getIpInfo = async (
+  options: GetIpInfoOptions = {},
+): Promise<IpCheckResult> => {
+  const timeoutMs = options.timeoutMs ?? IP_CHECK_TOTAL_TIMEOUT_MS
+  const maxRequests = options.maxRequests ?? IP_CHECK_MAX_REQUESTS
+  const context = options.context ?? null
+
+  const proxy = await resolveIpProxy(options.signal)
+  const budget = new RequestBudget({
+    timeoutMs,
+    maxRequests,
+    signal: options.signal,
+  })
+
+  const observedAt = Date.now()
+  checkCounter += 1
+  const meta: ObservationMeta = {
+    observedAt,
+    checkId: `ip-check-${observedAt}-${checkCounter}`,
+  }
+
+  let lastError: unknown = null
+  const queried = { ipQuery: false, ipApi: false }
+  let primaryObservation: IpInfo | null = null
+  let alternateObservation: IpInfo | null = null
+
+  // 1. Primary: IPPure returns IP geolocation + fraudScore + residential/broadcast in one call.
+  if (budget.canMakeRequest()) {
+    try {
+      debugLog(`Trying IPPure purity API: ${IPPURE_API_URL}`)
+      const data = await fetchJsonWithBudget(
+        IPPURE_API_URL,
+        proxy,
+        budget,
+        8000,
+        1,
+      )
+      const parsed = parseIpPureResponse(data, meta)
+      if (parsed) {
+        primaryObservation = parsed
+        if (hasCompletePurity(parsed.purity)) {
+          debugLog(`IPPure purity check succeeded: ${parsed.normalizedIp}`)
+          return buildCheckResult(parsed, null, budget, context)
+        }
+
+        // When IPPure returns an incomplete IPv6 observation, keep IPv6 intact
+        // and independently probe IPv4 so both families are saved separately.
+        if (parsed.family === 'ipv6' && budget.canMakeRequest()) {
+          debugLog(
+            `IPPure returned incomplete IPv6 (${parsed.normalizedIp}); probing IPv4 independently`,
+          )
+          const ipv4Service = IP_CHECK_SERVICES[0]
+          try {
+            const ipv4Raw = (await fetchJsonWithBudget(
+              ipv4Service.url,
+              proxy,
+              budget,
+              5000,
+              0,
+            )) as Record<string, unknown>
+            if (ipv4Raw && typeof ipv4Raw === 'object') {
+              const ipv4Parsed = ipv4Service.parse(ipv4Raw, meta)
+              if (ipv4Parsed && ipv4Parsed.family === 'ipv4') {
+                alternateObservation = ipv4Parsed
+              }
+            }
+          } catch (ipv4Error) {
+            if (isAbortLikeError(ipv4Error)) throw ipv4Error
+            debugLog(
+              'Independent IPv4 probe via api-ipv4.ip.sb failed',
+              ipv4Error,
+            )
+          }
+        }
+      } else {
+        lastError = new Error(`Invalid IPPure payload from ${IPPURE_API_URL}`)
+      }
+    } catch (error) {
+      if (isAbortLikeError(error)) throw error
+      debugLog('IPPure check failed, falling back within request budget', error)
+      lastError = error
+    }
+  }
+
+  // 2. Secondary purity-capable provider when IPPure failed outright.
+  if (!primaryObservation && budget.canMakeRequest()) {
+    try {
+      queried.ipQuery = true
+      const raw = await fetchJsonWithBudget(
+        `${IPQUERY_API_BASE}/?format=json`,
+        proxy,
+        budget,
+        5000,
+        0,
+      )
+      const parsed = parseIpQueryResponse(raw, meta)
+      if (parsed) {
+        primaryObservation = parsed
+      } else {
+        lastError = new Error(
+          `Invalid IPQuery response from ${IPQUERY_API_BASE}`,
+        )
+      }
+    } catch (error) {
+      if (isAbortLikeError(error)) throw error
       debugLog('IPQuery primary fallback failed', error)
       lastError = error
     }
   }
 
-  if (!baseInfo) {
-    try {
-      queried.ipApi = true
-      const ipApi = await fetchIpApiByIp(null, proxy, serviceTimeout)
-      if (ipApi) {
-        baseInfo = ipApi
-      }
-    } catch (error) {
-      debugLog('IP-API primary fallback failed', error)
-      lastError = error
-    }
-  }
-
-  // 3. Last-resort basic GeoIP endpoints (still enriched with purity in Step 4).
-  if (!baseInfo) {
-    const shuffledServices = IP_CHECK_SERVICES.slice().sort(
-      () => Math.random() - 0.5,
-    )
-
-    for (const service of shuffledServices) {
+  // 3. Prioritized basic GeoIP fallback services (single attempt each, strictly within budget).
+  if (!primaryObservation) {
+    for (const service of IP_CHECK_SERVICES) {
+      if (!budget.canMakeRequest()) break
       debugLog(`Trying fallback GeoIP service: ${service.url}`)
       try {
-        const data = (await fetchJson(
+        const data = (await fetchJsonWithBudget(
           service.url,
           proxy,
-          serviceTimeout,
-          1,
+          budget,
+          5000,
+          0,
         )) as Record<string, unknown>
-        if (data && typeof data.ip === 'string' && data.ip.trim()) {
+        const parsed =
+          data && typeof data === 'object' ? service.parse(data, meta) : null
+        if (parsed) {
           debugLog(`Fallback GeoIP succeeded: ${service.url}`)
-          baseInfo = service.mapping(data)
+          primaryObservation = parsed
           break
         }
         lastError = new Error(`Invalid response format from ${service.url}`)
       } catch (error) {
+        if (isAbortLikeError(error)) throw error
         debugLog(`Fallback GeoIP failed: ${service.url}`, error)
         lastError = error
       }
     }
   }
 
-  if (!baseInfo) {
+  budget.assertNotAborted()
+
+  if (!primaryObservation) {
+    if (budget.timedOut) {
+      throw new IpCheckError(
+        'TIMEOUT',
+        i18n.t(($) => $.home.components.ipInfo.errors.timeout),
+      )
+    }
     if (lastError) {
       console.error('[IP Info] All detection services failed:', lastError)
-      throw new Error(
+      throw new IpCheckError(
+        'ALL_SERVICES_FAILED',
         i18n.t(($) => $.home.components.ipInfo.errors.loadWithDetails, {
           message:
             extractErrorMessage(lastError) ||
@@ -622,12 +1074,59 @@ export const getIpInfo = async (): Promise<
         }),
       )
     }
-    throw new Error(i18n.t(($) => $.home.components.ipInfo.errors.noServices))
+    throw new IpCheckError(
+      'ALL_SERVICES_FAILED',
+      i18n.t(($) => $.home.components.ipInfo.errors.noServices),
+    )
   }
 
-  // 4. Fill any remaining missing purity attributes (score, type, native/broadcast) in parallel.
-  const enriched = await enrichMissingPurity(baseInfo, proxy, queried)
-  return Object.assign(enriched, {
-    lastFetchTs: Date.now(),
-  })
+  // 4. Enrich missing purity fields independently per observation, honoring budget and same-IP checks.
+  if (alternateObservation) {
+    // Dual-stack: enrich IPv6 primary and IPv4 alternate independently without cross-borrowing.
+    const [enrichedPrimary, enrichedAlternate] = await Promise.allSettled([
+      enrichObservation(
+        primaryObservation,
+        proxy,
+        budget,
+        meta,
+        { ipQuery: queried.ipQuery, ipApi: true },
+        false,
+      ),
+      enrichObservation(
+        alternateObservation,
+        proxy,
+        budget,
+        meta,
+        { ipQuery: false, ipApi: true },
+        false,
+      ),
+    ])
+
+    budget.assertNotAborted()
+
+    primaryObservation =
+      enrichedPrimary.status === 'fulfilled'
+        ? enrichedPrimary.value
+        : primaryObservation
+    alternateObservation =
+      enrichedAlternate.status === 'fulfilled'
+        ? enrichedAlternate.value
+        : alternateObservation
+  } else {
+    primaryObservation = await enrichObservation(
+      primaryObservation,
+      proxy,
+      budget,
+      meta,
+      queried,
+      true,
+    )
+  }
+
+  return buildCheckResult(
+    primaryObservation,
+    alternateObservation,
+    budget,
+    context,
+  )
 }

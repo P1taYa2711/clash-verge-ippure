@@ -14,6 +14,8 @@ export interface ProfileUpdatesState {
 export interface AppStoreState {
   /** Written by `run-state-changed` events and the store's safety-net poll. */
   readonly runState: RunState | null
+  /** Incremented whenever the core transitions running mode (reconnect/restart). */
+  readonly coreEpoch: number
   /** Latest backend pending-failure snapshot; toasts/dialogs dedupe on sequence. */
   readonly pendingFailures: readonly PendingFailure[]
   readonly sidecarFailure: SidecarFailureSnapshot | null
@@ -24,6 +26,7 @@ export interface AppStoreState {
 
 export const initialAppStoreState: AppStoreState = {
   runState: null,
+  coreEpoch: 0,
   pendingFailures: [],
   sidecarFailure: null,
   profileUpdates: {
@@ -108,10 +111,18 @@ export function appStoreReducer(
   action: AppStoreAction,
 ): AppStoreState {
   switch (action.type) {
-    case 'runState/loaded':
-      return sameRunState(state.runState, action.runState)
-        ? state
-        : { ...state, runState: action.runState }
+    case 'runState/loaded': {
+      if (sameRunState(state.runState, action.runState)) {
+        return state
+      }
+      const modeChanged =
+        state.runState !== null && state.runState.mode !== action.runState.mode
+      return {
+        ...state,
+        runState: action.runState,
+        coreEpoch: modeChanged ? state.coreEpoch + 1 : state.coreEpoch,
+      }
+    }
     case 'pendingFailures/loaded':
       return samePendingFailures(state.pendingFailures, action.failures)
         ? state

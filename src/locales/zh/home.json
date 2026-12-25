@@ -73,7 +73,8 @@
     "ipInfo": {
       "title": "IP 信息",
       "actions": {
-        "moreInfo": "更多信息"
+        "moreInfo": "更多信息",
+        "checkNow": "立即检测"
       },
       "labels": {
         "ip": "IP",
@@ -83,31 +84,74 @@
         "location": "位置",
         "timezone": "时区",
         "autoRefresh": "自动刷新",
-        "unknown": "未知"
+        "unknown": "未知",
+        "observedAt": "检测时间",
+        "exitScope": "检测范围",
+        "addressFamily": "地址族",
+        "justNow": "刚刚",
+        "secondsAgo": "{{count}} 秒前",
+        "minutesAgo": "{{count}} 分钟前"
+      },
+      "context": {
+        "requestExit": "本次请求出口",
+        "directExit": "直连出口",
+        "globalExit": "全局出口 · {{node}}",
+        "ruleModeNote": "规则模式下不同域名可能走不同出口，此结果仅代表本次检测请求的出口。",
+        "uncertainChainNote": "当前代理链无法静态唯一确定，结果仅绑定本次检测上下文。"
+      },
+      "status": {
+        "exitChangedPending": "出口已变化，待检测",
+        "exitChangedDebouncing": "出口已变化，即将检测..."
       },
       "moreInfo": {
         "title": "更多信息",
         "country": "国家/地区",
         "coordinates": "经纬度",
         "provider": "检测源",
-        "fallbackProvider": "基础 IP 检测"
+        "providerSummary": "展示来源汇总",
+        "fallbackProvider": "基础 IP 检测",
+        "scoreSection": "风险评分",
+        "typeSection": "网络类型",
+        "registrationSection": "注册地与来源",
+        "dualStackTitle": "独立地址族观测"
       },
       "errors": {
         "load": "获取 IP 信息失败",
         "loadWithDetails": "获取 IP 信息失败：{{message}}",
-        "noServices": "暂无可用的 IP 检测服务"
+        "noServices": "暂无可用的 IP 检测服务",
+        "proxyExitUnavailable": "无法确认代理出口",
+        "timeout": "IP 检测超时（已超过 15 秒）"
       },
       "purity": {
         "title": "IP 纯净度",
         "level": "纯净程度",
-        "scoreSummary": "纯净度 {{purity}}% · 风险分 {{risk}}",
+        "scoreSummary": "换算纯净度 {{purity}}% · 风险分 {{risk}}",
+        "convertedHint": "应用换算（100 - 风险分），不同服务商量表未经校准",
         "ipType": "类型",
         "ipSource": "来源",
         "residential": "住宅 IP",
         "datacenter": "机房 IP",
+        "nonDatacenter": "非机房（未确认住宅）",
         "native": "原生 IP",
         "broadcast": "广播 IP",
+        "countryMismatch": "注册地与定位地不一致",
         "unavailable": "纯净度检测暂不可用（已回退至基础 IP 检测）",
+        "basisLabel": "判定依据",
+        "rawValue": "原始值",
+        "scale": "量表",
+        "mismatchTitle": "已忽略不匹配的补充源",
+        "basis": {
+          "provider": "服务商返回",
+          "local_inferred": "本地推断",
+          "unknown": "未知"
+        },
+        "mismatchReasons": {
+          "ip_mismatch": "返回地址与主观测不一致",
+          "missing_target_ip": "响应缺少可核对的目标地址",
+          "invalid_target_ip": "响应目标地址格式无效",
+          "rir_range_mismatch": "RIR 覆盖范围不包含当前地址",
+          "rir_missing_target": "RIR 响应缺少覆盖范围信息"
+        },
         "levels": {
           "pure": "极度纯净",
           "low": "低风险",
