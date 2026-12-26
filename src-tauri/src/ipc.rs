@@ -104,6 +104,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::restore_webdav_backup,
             cmd::get_unlock_items,
             cmd::check_media_unlock,
+            cmd::check_service_batch,
+            cmd::cancel_service_batch,
             cmd::check_media_unlock_item,
             cmd::check_custom_unlock_item,
         ])

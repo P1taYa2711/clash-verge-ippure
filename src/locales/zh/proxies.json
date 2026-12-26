@@ -124,5 +124,48 @@
         "PASS": "跳过此项 (PASS)"
       }
     }
+  },
+  "quality": {
+    "detailTitle": "节点质量依据 · {{name}}",
+    "weightsHint": "综合分 = round({{wL}}% × 延迟 + {{wP}}% × 纯净度 + {{wS}}% × 服务)。需满足：归属明确、近 3 次同地址有效延迟样本、同来源提供商纯净度分值、全部所选功能服务已确认，且在 15 分钟可比窗口内。",
+    "missingTitle": "无法生成总分的原因",
+    "actions": {
+      "sortScore": "按质量排序",
+      "favorite": "收藏/取消收藏",
+      "viewReport": "查看报告"
+    },
+    "filters": {
+      "favorites": "收藏",
+      "residential": "住宅 IP",
+      "validScore": "仅有效结果",
+      "allServices": "全部服务"
+    },
+    "metrics": {
+      "latency": "延迟",
+      "purity": "纯净度",
+      "services": "服务支持",
+      "delayTestUrl": "延迟测试地址"
+    },
+    "status": {
+      "pending": "待测",
+      "noScore": "无总分",
+      "expired": "已过期",
+      "unattributed": "无法归属",
+      "unconfirmed": "未确认",
+      "noSource": "无来源",
+      "exitUnconfirmed": "出口未确认"
+    },
+    "missingReasons": {
+      "unattributed": "无法归属到单一节点",
+      "expired": "结果已过期（超过 15 分钟）",
+      "empty_target_set": "未选择功能服务目标",
+      "missing_latency_samples": "有效延迟样本不足 3 次",
+      "missing_latency_samples_count": "延迟样本 {{count}}/3",
+      "missing_purity_score": "当前地址族缺少提供商纯净度分值",
+      "missing_score_source": "缺少评分来源标识",
+      "unconfirmed_services": "存在未确认的所选功能服务",
+      "service_exit_unconfirmed": "服务出口未确认",
+      "incomparable_baseline": "测试基准不一致（测速地址/目标/来源/量表）"
+    }
   }
 }

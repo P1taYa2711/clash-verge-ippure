@@ -98,7 +98,8 @@ async fn trusted_certificate_and_matching_hostname_succeeds() {
         .expect("check should return UnlockItem");
     server.await.expect("join TLS server");
 
-    assert_eq!(result.status, "Yes");
+    assert_eq!(result.status, "Web Reachable");
+    assert_eq!(result.outcome, clash_verge_media_unlock::ServiceOutcome::WebReachable);
 }
 
 #[tokio::test]
@@ -120,6 +121,7 @@ async fn untrusted_certificate_fails_as_tls_error_not_region_block() {
     server.await.expect("join TLS server");
 
     assert_eq!(result.status, STATUS_FAILED_TLS);
+    assert_eq!(result.outcome, clash_verge_media_unlock::ServiceOutcome::ErrorTls);
     assert_ne!(result.status, "No");
     assert_ne!(result.status, "Unsupported Country/Region");
 }
@@ -144,6 +146,7 @@ async fn hostname_mismatch_fails_as_tls_error_even_when_ca_is_trusted() {
     server.await.expect("join TLS server");
 
     assert_eq!(result.status, STATUS_FAILED_TLS);
+    assert_eq!(result.outcome, clash_verge_media_unlock::ServiceOutcome::ErrorTls);
     assert_ne!(result.status, "Yes");
     assert_ne!(result.status, "No");
 }
@@ -168,4 +171,59 @@ async fn plain_connection_refusal_with_cert_in_url_is_not_misclassified_as_tls_e
     .expect("check should return UnlockItem");
 
     assert_eq!(result.status, "Failed (Network Connection)");
+    assert_eq!(result.outcome, clash_verge_media_unlock::ServiceOutcome::ErrorNetwork);
+}
+
+#[tokio::test]
+async fn https_to_http_redirect_downgrade_is_blocked() {
+    let bundle = generate_ca_signed_leaf("localhost").expect("generate valid localhost cert");
+    let ca_cert = Certificate::from_pem(bundle.ca_pem.as_bytes()).expect("parse test CA PEM");
+    let server_config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .expect("safe protocols")
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from(bundle.leaf_der)],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(bundle.leaf_key_der)),
+        )
+        .expect("server cert");
+    let acceptor = TlsAcceptor::from(Arc::new(server_config));
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind TLS port");
+    let port = listener.local_addr().expect("read port").port();
+
+    let server = tokio::spawn(async move {
+        let Ok((stream, _)) = listener.accept().await else {
+            return;
+        };
+        let Ok(mut tls_stream) = acceptor.accept(stream).await else {
+            return;
+        };
+        let mut buf = [0u8; 1024];
+        let _ = tls_stream.read(&mut buf).await;
+        let _ = tls_stream
+            .write_all(
+                b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/downgraded\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+        let _ = tls_stream.shutdown().await;
+    });
+
+    let client = unlock_client_builder()
+        .no_proxy()
+        .add_root_certificate(ca_cert)
+        .build()
+        .expect("build strict TLS client");
+
+    let result = check_custom_unlock_item(&client, "DowngradeTLS", &format!("https://localhost:{port}/"))
+        .await
+        .expect("check should return UnlockItem");
+    server.await.expect("join TLS server");
+
+    assert_eq!(result.outcome, clash_verge_media_unlock::ServiceOutcome::ErrorNetwork);
+    assert!(
+        result
+            .evidence_detail
+            .as_deref()
+            .is_some_and(|detail| detail.to_ascii_lowercase().contains("downgrade"))
+    );
 }

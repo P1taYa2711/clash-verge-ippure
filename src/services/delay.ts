@@ -14,12 +14,18 @@ import {
 import { debugLog } from '@/utils/debug'
 import { classifyDelay, DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
 import { isValidUrl } from '@/utils/network'
+import { sanitizeErrorMessage } from '@/utils/sanitize-sensitive'
+
+import type { NodeDelaySample } from './diagnostic-types'
 
 export type DelaySnapshot = {
   of: (member: ResolvedProxyMember) => number
 }
 
 const hashKey = (name: string, group: string) => `${group ?? ''}::${name}`
+const sampleKey = (name: string, group: string, testUrl: string) =>
+  `${group ?? ''}::${name}::${testUrl.trim()}`
+const MAX_SAMPLES_PER_NODE = 10
 
 export interface DelayUpdate {
   delay: number
@@ -31,6 +37,7 @@ const CACHE_TTL = 30 * 60 * 1000
 
 class DelayManager {
   private cache = new Map<string, DelayUpdate>()
+  private sampleHistory = new Map<string, NodeDelaySample[]>()
   private urlMap = new Map<string, string>()
 
   private listenerMap = new Map<string, (update: DelayUpdate) => void>()
@@ -248,6 +255,65 @@ class DelayManager {
     return update ? update.delay : -1
   }
 
+  clearSampleHistory() {
+    this.sampleHistory.clear()
+  }
+
+  private recordSample(
+    name: string,
+    group: string,
+    testUrl: string,
+    delay: number,
+    time: number,
+  ) {
+    if (delay <= 0 || !Number.isFinite(delay) || delay >= 1e5) return
+    const key = sampleKey(name, group, testUrl)
+    const prev = this.sampleHistory.get(key) ?? []
+    const next: NodeDelaySample[] = [
+      ...prev,
+      { delay, time, testUrl: testUrl.trim() },
+    ].slice(-MAX_SAMPLES_PER_NODE)
+    this.sampleHistory.set(key, next)
+  }
+
+  /** Returns recent valid samples for the exact delay test URL, merging core history when URL matches. */
+  getRecentSamples(
+    member: ResolvedProxyMember,
+    group: string,
+    testUrl?: string,
+  ): NodeDelaySample[] {
+    if (member.kind === 'unresolved' || isIdleChain(member)) return []
+    const effectiveUrl = (testUrl ?? this.getUrl(group)).trim()
+    const key = sampleKey(member.ref.name, group, effectiveUrl)
+    const recorded = this.sampleHistory.get(key) ?? []
+
+    const details = memberDetails(member)
+    const memberTestUrl =
+      member.kind === 'node' ? member.node.testUrl?.trim() : undefined
+    const canUseCoreHistory =
+      Boolean(details?.history?.length) &&
+      (!memberTestUrl || memberTestUrl === effectiveUrl)
+    const coreSamples: NodeDelaySample[] = canUseCoreHistory
+      ? (details?.history ?? [])
+          .filter((item) => item.delay > 0 && Number.isFinite(item.delay))
+          .map((item) => ({
+            delay: item.delay,
+            time: Date.parse(item.time) || 0,
+            testUrl: effectiveUrl,
+          }))
+          .filter((item) => item.time > 0)
+      : []
+
+    const merged = [...coreSamples, ...recorded]
+    const dedup = new Map<string, NodeDelaySample>()
+    for (const sample of merged) {
+      dedup.set(`${sample.time}:${sample.delay}`, sample)
+    }
+    return Array.from(dedup.values())
+      .sort((a, b) => a.time - b.time)
+      .slice(-MAX_SAMPLES_PER_NODE)
+  }
+
   getDelayFix(member: ResolvedProxyMember, group: string) {
     if (member.kind === 'unresolved' || isIdleChain(member)) return -1
     const details = memberDetails(member)
@@ -334,10 +400,15 @@ class DelayManager {
       const elapsed = elapsedTime
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 
-      return this.setDelay(name, group, delay, { elapsed })
+      const update = this.setDelay(name, group, delay, { elapsed })
+      this.recordSample(name, group, url, delay, update.updatedAt)
+      return update
     } catch (error) {
       await new Promise((resolve) => setTimeout(resolve, 500))
-      console.error(`[DelayManager] 延迟测试出错，代理: ${name}`, error)
+      console.error(
+        `[DelayManager] 延迟测试出错，代理: ${name}`,
+        sanitizeErrorMessage(error),
+      )
       const delay = 1e6 // error
       const elapsed = Date.now() - startTime
 

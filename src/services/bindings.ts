@@ -214,6 +214,18 @@ export const commands = {
     __TAURI_INVOKE<UnlockItem_Serialize[]>('check_media_unlock', {
       onComplete,
     }),
+  checkServiceBatch: (
+    batchId: string,
+    targets: ServiceTargetRequest[],
+    onComplete: Channel<ServiceBatchEvent_Deserialize>,
+  ) =>
+    __TAURI_INVOKE<UnlockItem_Serialize[]>('check_service_batch', {
+      batchId,
+      targets,
+      onComplete,
+    }),
+  cancelServiceBatch: (batchId: string) =>
+    __TAURI_INVOKE<boolean>('cancel_service_batch', { batchId }),
   checkMediaUnlockItem: (name: string) =>
     __TAURI_INVOKE<UnlockItem_Serialize>('check_media_unlock_item', { name }),
   checkCustomUnlockItem: (name: string, url: string) =>
@@ -1191,6 +1203,34 @@ export type SaveProxyPortsOutcome =
   | { status: 'saved' }
   | { status: 'conflict'; port: number; transport: ListenerTransport }
 
+export type ServiceBatchEvent =
+  | ServiceBatchEvent_Serialize
+  | ServiceBatchEvent_Deserialize
+
+export type ServiceBatchEvent_Deserialize = {
+  batch_id: string
+  item: UnlockItem_Deserialize
+}
+
+export type ServiceBatchEvent_Serialize = {
+  batch_id: string
+  item: UnlockItem_Serialize
+}
+
+export type ServiceCategory =
+  | 'ai'
+  | 'dev'
+  | 'media'
+  | 'social'
+  | 'custom'
+  | 'other'
+
+export type ServiceCheckGoal = 'feature_availability' | 'web_reachability'
+
+export type ServiceExitFamily = 'ipv4' | 'ipv6' | 'unknown'
+
+export type ServiceExitProof = 'target_echoed_ip' | 'unconfirmed'
+
 /**  Why the Service was unavailable when the core fell back to Sidecar. */
 export type ServiceFallbackNotice =
   | { kind: 'unavailable' }
@@ -1207,6 +1247,26 @@ export type ServiceHealthKind =
 export type ServiceInstallOutcome =
   | { status: 'installed' }
   | { status: 'sidecar'; reason: string }
+
+export type ServiceOutcome =
+  | 'pending'
+  | 'available'
+  | 'restricted'
+  | 'web_reachable'
+  | 'region_only'
+  | 'challenge'
+  | 'login_required'
+  | 'forbidden'
+  | 'rate_limited'
+  | 'error_tls'
+  | 'error_dns'
+  | 'error_timeout'
+  | 'error_network'
+  | 'cancelled'
+
+export type ServiceTargetRequest =
+  | { kind: 'builtin'; id: string }
+  | { kind: 'custom'; id: string; name: string; url: string }
 
 /**  A removal has a revision too, so a delayed read cannot restore a resolved failure. */
 export type SidecarFailureSnapshot =
@@ -1244,17 +1304,43 @@ export type ToggleableProxyPort = {
 export type UnlockItem = UnlockItem_Serialize | UnlockItem_Deserialize
 
 export type UnlockItem_Deserialize = {
+  id: string
   name: string
+  category: ServiceCategory
+  goal: ServiceCheckGoal
+  outcome: ServiceOutcome
   status: string
   region?: string | null
   check_time?: string | null
+  checked_at_ms?: number | null
+  latency_ms?: number | null
+  verification_scope?: string | null
+  evidence_detail?: string | null
+  retry_after_secs?: number | null
+  http_status?: number | null
+  exit_proof: ServiceExitProof
+  exit_family: ServiceExitFamily
+  observed_exit_ip?: string | null
 }
 
 export type UnlockItem_Serialize = {
+  id: string
   name: string
+  category: ServiceCategory
+  goal: ServiceCheckGoal
+  outcome: ServiceOutcome
   status: string
   region: string | null
   check_time: string | null
+  checked_at_ms: number | null
+  latency_ms: number | null
+  verification_scope: string | null
+  evidence_detail: string | null
+  retry_after_secs: number | null
+  http_status: number | null
+  exit_proof: ServiceExitProof
+  exit_family: ServiceExitFamily
+  observed_exit_ip: string | null
 }
 
 export type ValidationErrorKind =

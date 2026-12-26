@@ -1,405 +1,448 @@
 import {
-  AccessTimeOutlined,
   AddRounded,
   CancelOutlined,
   CheckCircleOutlined,
   DeleteOutlineRounded,
+  EditOutlined,
   HelpOutlined,
   PendingOutlined,
   RefreshRounded,
+  ReplayRounded,
+  SearchRounded,
+  StopRounded,
+  WarningAmberRounded,
 } from '@mui/icons-material'
 import {
+  Alert,
   Box,
   Button,
   Card,
+  Checkbox,
   Chip,
   CircularProgress,
   Divider,
   Grid,
   IconButton,
+  InputBase,
+  LinearProgress,
+  MenuItem,
   TextField,
   Tooltip,
   Typography,
   alpha,
   useTheme,
 } from '@mui/material'
-import { Channel } from '@tauri-apps/api/core'
-import { useLockFn } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 
 import { BaseDialog, BaseEmpty, BasePage } from '@/components/base'
+import { diagnosticController } from '@/services/diagnostic-controller'
 import {
-  checkCustomUnlockItem,
-  checkMediaUnlock,
-  checkMediaUnlockItem,
-  getUnlockItems,
-  type UnlockItem,
-} from '@/services/cmds'
-import { showNotice } from '@/services/notice-service'
+  isServiceOutcomeRetryable,
+  type ServiceCategory,
+  type ServiceObservation,
+  type ServiceOutcome,
+  type ServiceTargetDef,
+} from '@/services/diagnostic-types'
 import { FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
-import { validateCustomTargetUrl } from '@/utils/custom-url'
-import { sanitizeErrorMessage } from '@/utils/sanitize-sensitive'
 
-import {
-  dedupeUnlockItems,
-  formatDisplayHost,
-  mergeUnlockItems,
-  normalizeUnlockName,
-  parseStoredCustomTargets,
-  type CustomUnlockTarget,
-  type UnlockDisplayItem,
-} from './unlock-utils'
+import { formatDisplayHost } from './unlock-utils'
 
-const UNLOCK_RESULTS_STORAGE_KEY = 'clash_verge_unlock_results'
-const CUSTOM_UNLOCK_TARGETS_STORAGE_KEY = 'clash_verge_custom_unlock_targets'
+type StatusFilter =
+  | 'all'
+  | 'available'
+  | 'restricted'
+  | 'unconfirmed'
+  | 'failed'
 
-const STATUS_LABEL_KEYS: Record<string, string> = {
-  Pending: 'tests.statuses.test.pending',
-  Yes: 'tests.statuses.test.yes',
-  No: 'tests.statuses.test.no',
-  Failed: 'tests.statuses.test.failed',
-  Risky: 'tests.statuses.test.risky',
-  Completed: 'tests.statuses.test.completed',
-  'Disallowed ISP': 'tests.statuses.test.disallowedIsp',
-  'Originals Only': 'tests.statuses.test.originalsOnly',
-  'No (IP Banned By Disney+)': 'tests.statuses.test.noDisney',
-  'Unsupported Country/Region': 'tests.statuses.test.unsupportedRegion',
-  'Failed (Network Connection)': 'tests.statuses.test.failedNetwork',
-  'Failed (TLS Certificate)': 'tests.statuses.test.failedTls',
+const CATEGORIES: readonly ('all' | ServiceCategory)[] = [
+  'all',
+  'ai',
+  'dev',
+  'media',
+  'social',
+  'custom',
+  'other',
+]
+
+const STATUS_FILTERS: readonly StatusFilter[] = [
+  'all',
+  'available',
+  'restricted',
+  'unconfirmed',
+  'failed',
+]
+
+const matchesStatusFilter = (
+  outcome: ServiceOutcome,
+  filter: StatusFilter,
+): boolean => {
+  if (filter === 'all') return true
+  if (filter === 'available') {
+    return outcome === 'available' || outcome === 'web_reachable'
+  }
+  if (filter === 'restricted') return outcome === 'restricted'
+  if (filter === 'unconfirmed') {
+    return (
+      outcome === 'pending' ||
+      outcome === 'region_only' ||
+      outcome === 'challenge' ||
+      outcome === 'login_required' ||
+      outcome === 'forbidden' ||
+      outcome === 'rate_limited'
+    )
+  }
+  return (
+    outcome === 'error_tls' ||
+    outcome === 'error_dns' ||
+    outcome === 'error_timeout' ||
+    outcome === 'error_network' ||
+    outcome === 'cancelled'
+  )
 }
 
-const stripDisplayMetadata = (items: UnlockDisplayItem[]): UnlockItem[] =>
-  items.map(({ name, status, region, check_time }) => ({
-    name,
-    status,
-    region,
-    check_time,
-  }))
+const getOutcomeColor = (
+  outcome: ServiceOutcome,
+): 'default' | 'success' | 'error' | 'warning' | 'info' => {
+  switch (outcome) {
+    case 'available':
+      return 'success'
+    case 'web_reachable':
+      return 'info'
+    case 'restricted':
+    case 'error_tls':
+    case 'error_dns':
+    case 'error_timeout':
+    case 'error_network':
+      return 'error'
+    case 'challenge':
+    case 'login_required':
+    case 'forbidden':
+    case 'rate_limited':
+    case 'region_only':
+      return 'warning'
+    case 'pending':
+    case 'cancelled':
+      return 'default'
+  }
+}
+
+const getOutcomeIcon = (outcome: ServiceOutcome) => {
+  switch (outcome) {
+    case 'available':
+    case 'web_reachable':
+      return <CheckCircleOutlined />
+    case 'restricted':
+    case 'error_tls':
+    case 'error_dns':
+    case 'error_timeout':
+    case 'error_network':
+      return <CancelOutlined />
+    case 'challenge':
+    case 'login_required':
+    case 'forbidden':
+    case 'rate_limited':
+    case 'region_only':
+      return <WarningAmberRounded />
+    case 'pending':
+    case 'cancelled':
+      return <PendingOutlined />
+    default:
+      return <HelpOutlined />
+  }
+}
+
+interface UnlockLocationState {
+  focusTargetId?: string
+  filterCategory?: 'all' | ServiceCategory
+  filterStatus?: StatusFilter
+}
 
 const UnlockPage = () => {
   const { t } = useTranslation()
   const theme = useTheme()
+  const location = useLocation()
+  const cardMapRef = useRef<Record<string, HTMLDivElement | null>>({})
+  const lastLocationKeyRef = useRef(location.key)
 
-  const [unlockItems, setUnlockItems] = useState<UnlockDisplayItem[]>([])
-  const unlockItemsRef = useRef<UnlockDisplayItem[]>([])
-  const [isCheckingAll, setIsCheckingAll] = useState(false)
-  const [loadingItems, setLoadingItems] = useState<string[]>([])
+  const diag = useSyncExternalStore(
+    diagnosticController.subscribe,
+    diagnosticController.getSnapshot,
+  )
 
-  // Add custom target modal state
-  const [addDialogOpen, setAddDialogOpen] = useState(false)
+  const initialLocState = location.state as UnlockLocationState | null
+  const [searchText, setSearchText] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState<'all' | ServiceCategory>(
+    () => initialLocState?.filterCategory ?? 'all',
+  )
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(
+    () => initialLocState?.filterStatus ?? 'all',
+  )
+  const [highlightedId, setHighlightedId] = useState<string | null>(
+    () => initialLocState?.focusTargetId ?? null,
+  )
+  const [checkedIds, setCheckedIds] = useState<string[]>([])
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  // Add / Edit custom target modal state
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingTargetId, setEditingTargetId] = useState<string | null>(null)
   const [customName, setCustomName] = useState('')
   const [customUrl, setCustomUrl] = useState('')
+  const [customCategory, setCustomCategory] =
+    useState<ServiceCategory>('custom')
   const [customFormError, setCustomFormError] = useState<string | null>(null)
 
-  const saveResultsToStorage = (items: UnlockDisplayItem[]) => {
-    try {
-      localStorage.setItem(
-        UNLOCK_RESULTS_STORAGE_KEY,
-        JSON.stringify(stripDisplayMetadata(items)),
-      )
-    } catch (err) {
-      console.error(
-        'Failed to save results to storage:',
-        sanitizeErrorMessage(err),
-      )
-    }
-  }
-
-  const saveCustomTargetsToStorage = (items: UnlockDisplayItem[]) => {
-    const customTargets: CustomUnlockTarget[] = items
-      .filter((item): item is UnlockDisplayItem & { url: string } =>
-        Boolean(item.isCustom && item.url),
-      )
-      .map(({ name, url }) => ({ name, url }))
-    try {
-      localStorage.setItem(
-        CUSTOM_UNLOCK_TARGETS_STORAGE_KEY,
-        JSON.stringify(customTargets),
-      )
-    } catch (err) {
-      console.error(
-        'Failed to save custom unlock targets to storage:',
-        sanitizeErrorMessage(err),
-      )
-    }
-  }
-
   useEffect(() => {
-    let storedItems: UnlockItem[] = []
-    try {
-      const itemsJson = localStorage.getItem(UNLOCK_RESULTS_STORAGE_KEY)
-      if (itemsJson) {
-        storedItems = dedupeUnlockItems(JSON.parse(itemsJson) as UnlockItem[])
-      }
-    } catch (err) {
-      console.error(
-        'Failed to load results from storage:',
-        sanitizeErrorMessage(err),
-      )
-    }
-
-    const customTargets = parseStoredCustomTargets(
-      localStorage.getItem(CUSTOM_UNLOCK_TARGETS_STORAGE_KEY),
-    )
-
-    void (async () => {
-      try {
-        const defaultItems = await getUnlockItems()
-        const mergedItems = mergeUnlockItems(
-          defaultItems,
-          customTargets,
-          storedItems,
-        )
-        unlockItemsRef.current = mergedItems
-        setUnlockItems(mergedItems)
-      } catch (err: any) {
-        console.error('Failed to get unlock items:', sanitizeErrorMessage(err))
-      }
-    })()
+    diagnosticController.init().catch(() => {})
   }, [])
 
-  const applySingleResult = (
-    targetName: string,
-    result: UnlockItem,
-  ): UnlockDisplayItem[] => {
-    const updatedItems = unlockItemsRef.current.map((item) =>
-      item.name === targetName ? { ...item, ...result, name: item.name } : item,
-    )
-    unlockItemsRef.current = updatedItems
-    setUnlockItems(updatedItems)
-    return updatedItems
-  }
+  // Consume deep-link state from B (IP report) or D (node detail) without triggering new checks.
+  useEffect(() => {
+    const state = location.state as UnlockLocationState | null
+    let stateTimer: number | undefined
+    let scrollTimer: number | undefined
+    if (lastLocationKeyRef.current !== location.key) {
+      lastLocationKeyRef.current = location.key
+      if (state) {
+        stateTimer = window.setTimeout(() => {
+          if (state.filterCategory) {
+            setCategoryFilter(state.filterCategory)
+          }
+          if (state.filterStatus) {
+            setStatusFilter(state.filterStatus)
+          }
+          if (state.focusTargetId) {
+            setHighlightedId(state.focusTargetId)
+          }
+        }, 0)
+      }
+    }
+    if (state?.focusTargetId) {
+      const targetId = state.focusTargetId
+      scrollTimer = window.setTimeout(() => {
+        cardMapRef.current[targetId]?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        })
+      }, 120)
+    }
+    return () => {
+      if (stateTimer !== undefined) {
+        window.clearTimeout(stateTimer)
+      }
+      if (scrollTimer !== undefined) {
+        window.clearTimeout(scrollTimer)
+      }
+    }
+  }, [location.key, location.state])
 
-  // Test all built-in and custom targets concurrently
-  const checkAllMedia = useLockFn(async () => {
-    const snapshot = unlockItemsRef.current
-    const customItems = snapshot.filter(
-      (item): item is UnlockDisplayItem & { url: string } =>
-        Boolean(item.isCustom && item.url),
-    )
+  const hasActiveCooldown = useMemo(
+    () =>
+      Object.values(diag.serviceResults).some(
+        (obs) =>
+          obs.outcome === 'rate_limited' && obs.retryAfterUntilMs !== null,
+      ),
+    [diag.serviceResults],
+  )
 
-    const onComplete = new Channel<UnlockItem>((result) => {
-      applySingleResult(result.name, result)
-      setLoadingItems((items) => items.filter((name) => name !== result.name))
+  useEffect(() => {
+    if (!hasActiveCooldown) return
+    const kickoff = window.setTimeout(() => setNowMs(Date.now()), 0)
+    const interval = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => {
+      window.clearTimeout(kickoff)
+      window.clearInterval(interval)
+    }
+  }, [hasActiveCooldown])
+
+  const isRunning = diag.loadingTargetIds.length > 0
+
+  const filteredTargets = useMemo(() => {
+    const query = searchText.trim().toLowerCase()
+    return diag.targets.filter((target) => {
+      if (categoryFilter !== 'all' && target.category !== categoryFilter) {
+        return false
+      }
+      const obs = diag.serviceResults[target.id]
+      const outcome: ServiceOutcome = obs?.outcome ?? 'pending'
+      if (!matchesStatusFilter(outcome, statusFilter)) {
+        return false
+      }
+      if (!query) return true
+      return (
+        target.name.toLowerCase().includes(query) ||
+        (target.url?.toLowerCase().includes(query) ?? false) ||
+        (obs?.region?.toLowerCase().includes(query) ?? false)
+      )
     })
+  }, [
+    categoryFilter,
+    diag.serviceResults,
+    diag.targets,
+    searchText,
+    statusFilter,
+  ])
 
-    try {
-      setIsCheckingAll(true)
-      setLoadingItems(snapshot.map((item) => item.name))
-
-      const builtinPromise = checkMediaUnlock(onComplete)
-      const customPromises = customItems.map(async (customItem) => {
-        try {
-          const result = await checkCustomUnlockItem(
-            customItem.name,
-            customItem.url,
-          )
-          applySingleResult(customItem.name, result)
-        } catch (err) {
-          console.error(
-            `Failed to check custom target ${customItem.name}:`,
-            sanitizeErrorMessage(err),
-          )
-          applySingleResult(customItem.name, {
-            name: customItem.name,
-            status: 'Failed',
-            region: null,
-            check_time: null,
-          })
-        } finally {
-          setLoadingItems((items) =>
-            items.filter((name) => name !== customItem.name),
-          )
-        }
-      })
-
-      const [builtinResults] = await Promise.all([
-        builtinPromise,
-        Promise.all(customPromises),
-      ])
-
-      const builtinMap = new Map(
-        builtinResults.map((item) => [normalizeUnlockName(item.name), item]),
-      )
-      const finalItems = unlockItemsRef.current.map((item) => {
-        if (item.isCustom) return item
-        const matched = builtinMap.get(normalizeUnlockName(item.name))
-        return matched ? { ...item, ...matched, name: item.name } : item
-      })
-
-      unlockItemsRef.current = finalItems
-      setUnlockItems(finalItems)
-      saveResultsToStorage(finalItems)
-    } catch (err: any) {
-      showNotice.error('tests.unlock.page.messages.detectionTimeout', err)
-      console.error('Failed to check media unlock:', sanitizeErrorMessage(err))
-    } finally {
-      setLoadingItems([])
-      setIsCheckingAll(false)
-    }
-  })
-
-  // Test a single built-in or custom target
-  const checkSingleMedia = async (item: UnlockDisplayItem) => {
-    const { name } = item
-    setLoadingItems((items) =>
-      items.includes(name) ? items : [...items, name],
-    )
-    try {
-      const result =
-        item.isCustom && item.url
-          ? await checkCustomUnlockItem(name, item.url)
-          : await checkMediaUnlockItem(name)
-      const updatedItems = applySingleResult(name, result)
-      saveResultsToStorage(updatedItems)
-    } catch (err: any) {
-      showNotice.error(
-        'tests.unlock.page.messages.detectionFailedWithName',
-        { name },
-        err,
-      )
-      console.error(`Failed to check ${name}:`, sanitizeErrorMessage(err))
-    } finally {
-      setLoadingItems((items) => items.filter((entry) => entry !== name))
-    }
-  }
+  const retryableCount = useMemo(
+    () =>
+      diag.targets.filter((target) => {
+        const obs = diag.serviceResults[target.id]
+        return obs ? isServiceOutcomeRetryable(obs.outcome) : false
+      }).length,
+    [diag.serviceResults, diag.targets],
+  )
 
   const handleOpenAddDialog = () => {
+    setEditingTargetId(null)
     setCustomName('')
     setCustomUrl('')
+    setCustomCategory('custom')
     setCustomFormError(null)
-    setAddDialogOpen(true)
+    setDialogOpen(true)
   }
 
-  const handleCloseAddDialog = () => {
-    setAddDialogOpen(false)
+  const handleOpenEditDialog = (target: ServiceTargetDef) => {
+    setEditingTargetId(target.id)
+    setCustomName(target.name)
+    setCustomUrl(target.url ?? '')
+    setCustomCategory(target.category)
+    setCustomFormError(null)
+    setDialogOpen(true)
+  }
+
+  const handleCloseDialog = () => {
+    setDialogOpen(false)
+    setEditingTargetId(null)
     setCustomFormError(null)
   }
 
   const handleSaveCustomTarget = () => {
-    const trimmedName = customName.trim()
-    if (!trimmedName) {
-      setCustomFormError(t('tests.modals.test.errors.nameRequired'))
-      return
-    }
+    const res = editingTargetId
+      ? diagnosticController.updateCustomTarget(editingTargetId, {
+          name: customName,
+          url: customUrl,
+          category: customCategory,
+        })
+      : diagnosticController.addCustomTarget({
+          name: customName,
+          url: customUrl,
+          category: customCategory,
+        })
 
-    if (
-      unlockItemsRef.current.some(
-        (item) =>
-          normalizeUnlockName(item.name) === normalizeUnlockName(trimmedName),
-      )
-    ) {
-      setCustomFormError(
-        t('tests.unlock.page.customModal.errors.duplicateName'),
-      )
-      return
-    }
-
-    const urlValidation = validateCustomTargetUrl(customUrl)
-    if (!urlValidation.ok) {
-      if (urlValidation.reason === 'empty') {
-        setCustomFormError(t('tests.modals.test.errors.urlRequired'))
-      } else if (urlValidation.reason === 'credentials') {
-        setCustomFormError(
-          t('tests.unlock.page.customModal.errors.credentialsForbidden'),
-        )
-      } else {
-        setCustomFormError(t('tests.unlock.page.customModal.errors.invalidUrl'))
+    if (!res.ok) {
+      switch (res.reason) {
+        case 'name_required':
+          setCustomFormError(t('tests.modals.test.errors.nameRequired'))
+          break
+        case 'duplicate':
+          setCustomFormError(
+            t('tests.unlock.page.customModal.errors.duplicateName'),
+          )
+          break
+        case 'empty':
+          setCustomFormError(t('tests.modals.test.errors.urlRequired'))
+          break
+        case 'credentials':
+          setCustomFormError(
+            t('tests.unlock.page.customModal.errors.credentialsForbidden'),
+          )
+          break
+        default:
+          setCustomFormError(
+            t('tests.unlock.page.customModal.errors.invalidUrl'),
+          )
       }
       return
     }
-
-    const nextItem: UnlockDisplayItem = {
-      name: trimmedName,
-      status: 'Pending',
-      region: null,
-      check_time: null,
-      url: urlValidation.url,
-      isCustom: true,
-    }
-
-    const nextItems = [...unlockItemsRef.current, nextItem]
-    unlockItemsRef.current = nextItems
-    setUnlockItems(nextItems)
-    saveCustomTargetsToStorage(nextItems)
-    saveResultsToStorage(nextItems)
-    setAddDialogOpen(false)
-    setCustomName('')
-    setCustomUrl('')
-    setCustomFormError(null)
+    handleCloseDialog()
   }
 
-  const handleDeleteCustomTarget = (targetName: string) => {
-    const nextItems = unlockItemsRef.current.filter(
-      (item) => item.name !== targetName,
+  const toggleChecked = (id: string) => {
+    setCheckedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     )
-    unlockItemsRef.current = nextItems
-    setUnlockItems(nextItems)
-    saveCustomTargetsToStorage(nextItems)
-    saveResultsToStorage(nextItems)
-  }
-
-  // Status badge color
-  const getStatusColor = (status: string) => {
-    if (status === 'Pending') return 'default'
-    if (status === 'Yes') return 'success'
-    if (status === 'No') return 'error'
-    if (status === 'Soon' || status === 'Risky') return 'warning'
-    if (status.includes('Failed')) return 'error'
-    if (status === 'Completed') return 'info'
-    if (
-      status === 'Disallowed ISP' ||
-      status === 'Blocked' ||
-      status === 'Unsupported Country/Region'
-    ) {
-      return 'error'
-    }
-    return 'default'
-  }
-
-  // Status badge icon
-  const getStatusIcon = (status: string) => {
-    if (status === 'Pending') return <PendingOutlined />
-    if (status === 'Yes') return <CheckCircleOutlined />
-    if (status === 'No') return <CancelOutlined />
-    if (status === 'Soon') return <AccessTimeOutlined />
-    return <HelpOutlined />
-  }
-
-  // Card left accent border color
-  const getStatusBorderColor = (status: string) => {
-    if (status === 'Yes') return theme.palette.success.main
-    if (status === 'No') return theme.palette.error.main
-    if (status === 'Soon' || status === 'Risky')
-      return theme.palette.warning.main
-    if (status.includes('Failed')) return theme.palette.error.main
-    if (status === 'Completed') return theme.palette.info.main
-    if (
-      status === 'Disallowed ISP' ||
-      status === 'Blocked' ||
-      status === 'Unsupported Country/Region'
-    ) {
-      return theme.palette.error.main
-    }
-    return theme.palette.divider
   }
 
   const isDark = theme.palette.mode === 'dark'
-  const testAllDisabled =
-    unlockItems.length === 0 || isCheckingAll || loadingItems.length > 0
+  const attribution = diag.context?.attribution
+
+  const getStatusBorderColor = (outcome: ServiceOutcome) => {
+    const color = getOutcomeColor(outcome)
+    if (color === 'success') return theme.palette.success.main
+    if (color === 'info') return theme.palette.info.main
+    if (color === 'warning') return theme.palette.warning.main
+    if (color === 'error') return theme.palette.error.main
+    return theme.palette.divider
+  }
 
   return (
     <BasePage
       title={t('tests.unlock.page.title')}
       header={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 0.75,
+          }}
+        >
+          {isRunning ? (
+            <Button
+              size="small"
+              variant="outlined"
+              color="warning"
+              startIcon={<StopRounded fontSize="small" />}
+              onClick={() => diagnosticController.cancelServiceCheck()}
+            >
+              {t('tests.unlock.page.actions.cancel')}
+            </Button>
+          ) : (
+            <>
+              {retryableCount > 0 && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<ReplayRounded fontSize="small" />}
+                  onClick={() =>
+                    void diagnosticController.retryFailedServices()
+                  }
+                >
+                  {t('tests.unlock.page.actions.retryFailed', {
+                    count: retryableCount,
+                  })}
+                </Button>
+              )}
+              {checkedIds.length > 0 && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() =>
+                    void diagnosticController.runServiceCheck(checkedIds)
+                  }
+                >
+                  {t('tests.unlock.page.actions.testSelected', {
+                    count: checkedIds.length,
+                  })}
+                </Button>
+              )}
+            </>
+          )}
+
           <Tooltip title={t('tests.unlock.page.actions.add')} arrow>
             <span>
               <IconButton
                 size="small"
                 aria-label={t('tests.unlock.page.actions.add')}
-                disabled={isCheckingAll}
+                disabled={isRunning}
                 onClick={handleOpenAddDialog}
                 sx={{
                   width: 34,
@@ -408,9 +451,7 @@ const UnlockPage = () => {
                   bgcolor: 'var(--cv-card-bg)',
                   border: '1px solid var(--cv-border-color)',
                   color: 'text.primary',
-                  '&:hover': {
-                    bgcolor: 'var(--cv-hover-bg)',
-                  },
+                  '&:hover': { bgcolor: 'var(--cv-hover-bg)' },
                 }}
               >
                 <AddRounded fontSize="small" />
@@ -420,7 +461,7 @@ const UnlockPage = () => {
 
           <Tooltip
             title={
-              isCheckingAll
+              isRunning
                 ? t('tests.unlock.page.actions.testing')
                 : t('tests.page.actions.testAll')
             }
@@ -430,24 +471,22 @@ const UnlockPage = () => {
               <IconButton
                 size="small"
                 aria-label={t('tests.page.actions.testAll')}
-                disabled={testAllDisabled}
-                onClick={checkAllMedia}
+                disabled={diag.targets.length === 0 || isRunning}
+                onClick={() => void diagnosticController.runServiceCheck()}
                 sx={{
                   width: 34,
                   height: 34,
                   borderRadius: '10px',
                   bgcolor: theme.palette.primary.main,
                   color: theme.palette.primary.contrastText,
-                  '&:hover': {
-                    bgcolor: theme.palette.primary.dark,
-                  },
+                  '&:hover': { bgcolor: theme.palette.primary.dark },
                   '&.Mui-disabled': {
                     bgcolor: alpha(theme.palette.primary.main, 0.35),
                     color: alpha(theme.palette.primary.contrastText, 0.7),
                   },
                 }}
               >
-                {isCheckingAll ? (
+                {isRunning ? (
                   <CircularProgress size={16} color="inherit" />
                 ) : (
                   <RefreshRounded fontSize="small" />
@@ -458,219 +497,509 @@ const UnlockPage = () => {
         </Box>
       }
     >
-      {unlockItems.length === 0 ? (
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        {/* Attribution banner + search + filters */}
         <Box
           sx={{
+            p: 1.25,
+            borderRadius: '12px',
+            bgcolor: 'var(--cv-card-bg)',
+            border: '1px solid var(--cv-border-color)',
             display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            height: '50%',
+            flexDirection: 'column',
+            gap: 1,
           }}
         >
-          <BaseEmpty textKey="tests.unlock.page.empty" />
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 1,
+            }}
+          >
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 0.75,
+                minWidth: 0,
+              }}
+            >
+              <Chip
+                size="small"
+                variant="outlined"
+                color={attribution?.attributable ? 'success' : 'default'}
+                label={
+                  attribution?.attributable && attribution.nodeName
+                    ? t('tests.unlock.page.attribution.confirmed', {
+                        node: attribution.nodeName,
+                      })
+                    : t('tests.unlock.page.attribution.unattributed')
+                }
+              />
+              <Typography variant="caption" color="text.secondary">
+                {t('tests.unlock.page.batchHint', {
+                  concurrency: 3,
+                })}
+              </Typography>
+            </Box>
+
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                px: 1.25,
+                py: 0.35,
+                borderRadius: '999px',
+                bgcolor: 'var(--cv-inset-bg)',
+                border: '1px solid var(--cv-border-color)',
+                width: { xs: '100%', sm: 210 },
+              }}
+            >
+              <SearchRounded sx={{ fontSize: 16, color: 'text.secondary' }} />
+              <InputBase
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder={t('shared.placeholders.filter')}
+                sx={{ fontSize: '12.5px', width: '100%', '& input': { p: 0 } }}
+              />
+            </Box>
+          </Box>
+
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+            {CATEGORIES.map((category) => (
+              <Chip
+                key={category}
+                size="small"
+                label={t(`tests.categories.${category}`)}
+                color={categoryFilter === category ? 'primary' : 'default'}
+                variant={categoryFilter === category ? 'filled' : 'outlined'}
+                onClick={() => setCategoryFilter(category)}
+              />
+            ))}
+            <Divider orientation="vertical" flexItem sx={{ mx: 0.25 }} />
+            {STATUS_FILTERS.map((status) => (
+              <Chip
+                key={status}
+                size="small"
+                label={t(`tests.filters.${status}`)}
+                color={statusFilter === status ? 'secondary' : 'default'}
+                variant={statusFilter === status ? 'filled' : 'outlined'}
+                onClick={() => setStatusFilter(status)}
+              />
+            ))}
+          </Box>
+
+          {isRunning && <LinearProgress sx={{ borderRadius: 999 }} />}
+          {diag.batchError && (
+            <Alert severity="warning" sx={{ py: 0.25 }}>
+              {diag.batchError}
+            </Alert>
+          )}
         </Box>
-      ) : (
-        <Grid container spacing={1.5} columns={{ xs: 1, sm: 2, md: 3 }}>
-          {unlockItems.map((item) => {
-            const isItemLoading = loadingItems.includes(item.name)
-            return (
-              <Grid size={1} key={item.name}>
-                <Card
-                  variant="outlined"
-                  sx={{
-                    height: '100%',
-                    borderRadius: 2,
-                    borderLeft: `4px solid ${getStatusBorderColor(item.status)}`,
-                    backgroundColor: 'var(--cv-card-bg)',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    '&:hover': {
-                      backgroundColor: isDark
-                        ? alpha(theme.palette.primary.dark, 0.05)
-                        : alpha(theme.palette.primary.light, 0.05),
-                    },
-                    display: 'flex',
-                    flexDirection: 'column',
-                  }}
-                >
-                  <Box sx={{ p: 1.3, flex: 1 }}>
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: 1,
-                        mb: 0.75,
-                      }}
-                    >
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        <Typography
-                          variant="subtitle1"
-                          noWrap
-                          title={item.name}
+
+        {filteredTargets.length === 0 ? (
+          <Box
+            sx={{
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center',
+              py: 6,
+            }}
+          >
+            <BaseEmpty textKey="tests.unlock.page.empty" />
+          </Box>
+        ) : (
+          <Grid container spacing={1.5} columns={{ xs: 1, sm: 2, md: 3 }}>
+            {filteredTargets.map((target) => {
+              const obs: ServiceObservation | undefined =
+                diag.serviceResults[target.id]
+              const outcome: ServiceOutcome = obs?.outcome ?? 'pending'
+              const isItemLoading = diag.loadingTargetIds.includes(target.id)
+              const isFocused = highlightedId === target.id
+              const isCoolingDown =
+                obs?.outcome === 'rate_limited' &&
+                obs.retryAfterUntilMs !== null &&
+                obs.retryAfterUntilMs > nowMs
+              const inScoreSet = diag.selectedTargetIds.includes(target.id)
+
+              return (
+                <Grid size={1} key={target.id}>
+                  <Card
+                    ref={(el) => {
+                      cardMapRef.current[target.id] = el
+                    }}
+                    variant="outlined"
+                    sx={{
+                      height: '100%',
+                      borderRadius: 2,
+                      borderLeft: `4px solid ${getStatusBorderColor(outcome)}`,
+                      outline: isFocused
+                        ? `2px solid ${theme.palette.primary.main}`
+                        : 'none',
+                      backgroundColor: 'var(--cv-card-bg)',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      '&:hover': {
+                        backgroundColor: isDark
+                          ? alpha(theme.palette.primary.dark, 0.05)
+                          : alpha(theme.palette.primary.light, 0.05),
+                      },
+                    }}
+                  >
+                    <Box sx={{ p: 1.3, flex: 1, minWidth: 0 }}>
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 0.75,
+                          mb: 0.75,
+                        }}
+                      >
+                        <Box
                           sx={{
-                            fontWeight: 600,
-                            fontSize: '1rem',
-                            color: 'text.primary',
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: 0.5,
+                            minWidth: 0,
+                            flex: 1,
                           }}
                         >
-                          {item.name}
-                        </Typography>
-                        {item.isCustom && item.url && (
-                          <Typography
-                            variant="caption"
-                            noWrap
-                            title={formatDisplayHost(item.url)}
-                            sx={{
-                              display: 'block',
-                              color: 'text.secondary',
-                              fontSize: '0.72rem',
+                          <Checkbox
+                            size="small"
+                            sx={{ p: 0.25, mt: 0.1 }}
+                            checked={checkedIds.includes(target.id)}
+                            onChange={() => toggleChecked(target.id)}
+                            slotProps={{
+                              input: {
+                                'aria-label': t(
+                                  'tests.unlock.page.actions.selectItem',
+                                  { name: target.name },
+                                ),
+                              },
                             }}
+                          />
+                          <Box sx={{ minWidth: 0, flex: 1 }}>
+                            <Typography
+                              variant="subtitle1"
+                              noWrap
+                              title={target.name}
+                              sx={{
+                                fontWeight: 600,
+                                fontSize: '0.96rem',
+                                color: 'text.primary',
+                              }}
+                            >
+                              {target.name}
+                            </Typography>
+                            {target.isCustom && target.url && (
+                              <Typography
+                                variant="caption"
+                                noWrap
+                                title={formatDisplayHost(target.url)}
+                                sx={{
+                                  display: 'block',
+                                  color: 'text.secondary',
+                                  fontSize: '0.7rem',
+                                }}
+                              >
+                                {formatDisplayHost(target.url)}
+                              </Typography>
+                            )}
+                          </Box>
+                        </Box>
+
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 0.25,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {target.isCustom && (
+                            <>
+                              <Tooltip title={t('shared.actions.edit')} arrow>
+                                <span>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={t('shared.actions.edit')}
+                                    disabled={isItemLoading || isRunning}
+                                    onClick={() => handleOpenEditDialog(target)}
+                                    sx={{ width: 28, height: 28 }}
+                                  >
+                                    <EditOutlined fontSize="small" />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                              <Tooltip title={t('shared.actions.delete')} arrow>
+                                <span>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={t('shared.actions.delete')}
+                                    disabled={isItemLoading || isRunning}
+                                    onClick={() =>
+                                      diagnosticController.removeCustomTarget(
+                                        target.id,
+                                      )
+                                    }
+                                    sx={{
+                                      width: 28,
+                                      height: 28,
+                                      '&:hover': { color: 'error.main' },
+                                    }}
+                                  >
+                                    <DeleteOutlineRounded fontSize="small" />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                            </>
+                          )}
+
+                          <Tooltip
+                            title={t('tests.components.item.actions.test')}
+                            arrow
                           >
-                            {formatDisplayHost(item.url)}
-                          </Typography>
-                        )}
+                            <span>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="primary"
+                                aria-label={t(
+                                  'tests.components.item.actions.test',
+                                )}
+                                disabled={
+                                  isItemLoading || isRunning || isCoolingDown
+                                }
+                                sx={{
+                                  minWidth: '30px',
+                                  width: '30px',
+                                  height: '30px',
+                                  borderRadius: '50%',
+                                  p: 0,
+                                }}
+                                onClick={() =>
+                                  void diagnosticController.runServiceCheck([
+                                    target.id,
+                                  ])
+                                }
+                              >
+                                <RefreshRounded
+                                  sx={{
+                                    fontSize: 16,
+                                    animation: isItemLoading
+                                      ? 'spin 1s linear infinite'
+                                      : 'none',
+                                    '@keyframes spin': {
+                                      '0%': { transform: 'rotate(0deg)' },
+                                      '100%': { transform: 'rotate(360deg)' },
+                                    },
+                                  }}
+                                />
+                              </Button>
+                            </span>
+                          </Tooltip>
+                        </Box>
                       </Box>
 
                       <Box
                         sx={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 0.5,
-                          flexShrink: 0,
+                          flexWrap: 'wrap',
+                          gap: 0.6,
+                          mb: 0.75,
                         }}
                       >
-                        {item.isCustom && (
-                          <Tooltip title={t('shared.actions.delete')} arrow>
-                            <span>
-                              <IconButton
-                                size="small"
-                                aria-label={t('shared.actions.delete')}
-                                disabled={isItemLoading || isCheckingAll}
-                                onClick={() =>
-                                  handleDeleteCustomTarget(item.name)
-                                }
-                                sx={{
-                                  width: 30,
-                                  height: 30,
-                                  color: 'text.secondary',
-                                  '&:hover': {
-                                    color: 'error.main',
-                                  },
-                                }}
-                              >
-                                <DeleteOutlineRounded fontSize="small" />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
+                        <Chip
+                          label={t(`tests.outcomes.${outcome}`)}
+                          color={getOutcomeColor(outcome)}
+                          size="small"
+                          icon={getOutcomeIcon(outcome)}
+                          sx={{
+                            fontWeight: outcome === 'pending' ? 'normal' : 600,
+                          }}
+                        />
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={t(`tests.categories.${target.category}`)}
+                          sx={{ height: 22, fontSize: '0.68rem' }}
+                        />
+                        {target.goal === 'web_reachability' && (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            color="info"
+                            label={t('tests.goals.webReachability')}
+                            sx={{ height: 22, fontSize: '0.68rem' }}
+                          />
                         )}
-
-                        <Tooltip
-                          title={t('tests.components.item.actions.test')}
-                          arrow
-                        >
-                          <span>
-                            <Button
+                        {obs?.region && (
+                          <Chip
+                            label={obs.region}
+                            size="small"
+                            variant="outlined"
+                            color="info"
+                            sx={{
+                              fontFamily: FLAG_EMOJI_FONT_FAMILY,
+                              height: 22,
+                            }}
+                          />
+                        )}
+                        {obs &&
+                          outcome !== 'pending' &&
+                          outcome !== 'cancelled' && (
+                            <Chip
                               size="small"
                               variant="outlined"
-                              color="primary"
-                              aria-label={t(
-                                'tests.components.item.actions.test',
-                              )}
-                              disabled={isItemLoading || isCheckingAll}
-                              sx={{
-                                minWidth: '32px',
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '50%',
-                              }}
-                              onClick={() => void checkSingleMedia(item)}
-                            >
-                              <RefreshRounded
-                                sx={{
-                                  animation: isItemLoading
-                                    ? 'spin 1s linear infinite'
-                                    : 'none',
-                                  '@keyframes spin': {
-                                    '0%': { transform: 'rotate(0deg)' },
-                                    '100%': { transform: 'rotate(360deg)' },
-                                  },
-                                }}
-                              />
-                            </Button>
-                          </span>
-                        </Tooltip>
+                              color={
+                                obs.exitEvidence.status === 'confirmed'
+                                  ? 'success'
+                                  : 'default'
+                              }
+                              label={
+                                obs.exitEvidence.status === 'confirmed'
+                                  ? t(
+                                      'tests.unlock.page.exitEvidence.confirmed',
+                                      {
+                                        family:
+                                          obs.exitEvidence.family.toUpperCase(),
+                                      },
+                                    )
+                                  : t(
+                                      'tests.unlock.page.exitEvidence.unconfirmed',
+                                    )
+                              }
+                              sx={{ height: 22, fontSize: '0.66rem' }}
+                            />
+                          )}
+                        {obs?.legacyPendingRetest && (
+                          <Chip
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            label={t('tests.unlock.page.legacyPendingRetest')}
+                            sx={{ height: 22, fontSize: '0.68rem' }}
+                          />
+                        )}
+                        {target.goal === 'feature_availability' && (
+                          <Chip
+                            size="small"
+                            variant={inScoreSet ? 'filled' : 'outlined'}
+                            color={inScoreSet ? 'primary' : 'default'}
+                            label={t('tests.unlock.page.inScoreSet')}
+                            sx={{ height: 22, fontSize: '0.66rem' }}
+                            onClick={() =>
+                              diagnosticController.toggleTargetSelection(
+                                target.id,
+                              )
+                            }
+                          />
+                        )}
                       </Box>
+
+                      {(obs?.verificationScope || obs?.evidenceDetail) && (
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{
+                            display: 'block',
+                            wordBreak: 'break-word',
+                            fontSize: '0.72rem',
+                          }}
+                        >
+                          {obs.evidenceDetail ?? obs.verificationScope}
+                        </Typography>
+                      )}
+                      {isCoolingDown && obs.retryAfterSecs !== null && (
+                        <Typography
+                          variant="caption"
+                          color="warning.main"
+                          sx={{
+                            display: 'block',
+                            fontSize: '0.7rem',
+                            mt: 0.25,
+                          }}
+                        >
+                          {t('tests.unlock.page.rateLimitCooldown', {
+                            seconds: Math.max(
+                              1,
+                              Math.ceil(
+                                (obs.retryAfterUntilMs! - nowMs) / 1000,
+                              ),
+                            ),
+                          })}
+                        </Typography>
+                      )}
                     </Box>
+
+                    <Divider
+                      sx={{
+                        borderStyle: 'dashed',
+                        borderColor: alpha(theme.palette.divider, 0.2),
+                        mx: 1,
+                      }}
+                    />
 
                     <Box
                       sx={{
+                        px: 1.3,
+                        py: 0.4,
                         display: 'flex',
+                        justifyContent: 'space-between',
                         alignItems: 'center',
-                        flexWrap: 'wrap',
                         gap: 1,
                       }}
                     >
-                      <Chip
-                        label={t(STATUS_LABEL_KEYS[item.status] ?? item.status)}
-                        color={getStatusColor(item.status)}
-                        size="small"
-                        icon={getStatusIcon(item.status)}
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
                         sx={{
-                          fontWeight:
-                            item.status === 'Pending' ? 'normal' : 'bold',
+                          fontSize: '0.68rem',
+                          fontVariantNumeric: 'tabular-nums',
                         }}
-                      />
-
-                      {item.region && (
-                        <Chip
-                          label={item.region}
-                          size="small"
-                          variant="outlined"
-                          color="info"
-                          sx={{ fontFamily: FLAG_EMOJI_FONT_FAMILY }}
-                        />
-                      )}
+                      >
+                        {obs?.latencyMs !== null && obs?.latencyMs !== undefined
+                          ? `${obs.latencyMs} ms`
+                          : '-- ms'}
+                        {obs?.httpStatus ? ` · HTTP ${obs.httpStatus}` : ''}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ fontSize: '0.68rem', textAlign: 'right' }}
+                      >
+                        {obs?.checkTime || '-- --'}
+                      </Typography>
                     </Box>
-                  </Box>
-
-                  <Divider
-                    sx={{
-                      borderStyle: 'dashed',
-                      borderColor: alpha(theme.palette.divider, 0.2),
-                      mx: 1,
-                    }}
-                  />
-
-                  <Box sx={{ px: 1.5, py: 0.2 }}>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        display: 'block',
-                        color: 'text.secondary',
-                        fontSize: '0.7rem',
-                        textAlign: 'right',
-                      }}
-                    >
-                      {item.check_time || '-- --'}
-                    </Typography>
-                  </Box>
-                </Card>
-              </Grid>
-            )
-          })}
-        </Grid>
-      )}
+                  </Card>
+                </Grid>
+              )
+            })}
+          </Grid>
+        )}
+      </Box>
 
       <BaseDialog
-        open={addDialogOpen}
-        title={t('tests.unlock.page.customModal.title')}
-        contentSx={{ width: 390, maxWidth: '100%', pb: 1 }}
+        open={dialogOpen}
+        title={
+          editingTargetId
+            ? t('tests.unlock.page.customModal.editTitle')
+            : t('tests.unlock.page.customModal.title')
+        }
+        contentSx={{ width: 400, maxWidth: '100%', pb: 1 }}
         okBtn={t('shared.actions.save')}
         cancelBtn={t('shared.actions.cancel')}
         onOk={handleSaveCustomTarget}
-        onCancel={handleCloseAddDialog}
-        onClose={handleCloseAddDialog}
+        onCancel={handleCloseDialog}
+        onClose={handleCloseDialog}
       >
         <TextField
           fullWidth
@@ -707,10 +1036,27 @@ const UnlockPage = () => {
             }
           }}
         />
+        <TextField
+          fullWidth
+          select
+          size="small"
+          margin="dense"
+          label={t('tests.unlock.page.customModal.categoryLabel')}
+          value={customCategory}
+          onChange={(e) => setCustomCategory(e.target.value as ServiceCategory)}
+        >
+          {(['ai', 'dev', 'media', 'social', 'custom', 'other'] as const).map(
+            (cat) => (
+              <MenuItem key={cat} value={cat}>
+                {t(`tests.categories.${cat}`)}
+              </MenuItem>
+            ),
+          )}
+        </TextField>
         <Typography
           variant="caption"
           color="text.secondary"
-          sx={{ display: 'block', mt: 0.5 }}
+          sx={{ display: 'block', mt: 1 }}
         >
           {t('tests.unlock.page.customModal.persistenceHint')}
         </Typography>

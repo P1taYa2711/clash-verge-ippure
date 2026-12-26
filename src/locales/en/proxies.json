@@ -124,5 +124,48 @@
         "PASS": "Skips this rule when matched (PASS)"
       }
     }
+  },
+  "quality": {
+    "detailTitle": "Node Quality · {{name}}",
+    "weightsHint": "Composite = round({{wL}}% × Latency + {{wP}}% × Purity + {{wS}}% × Services). Requires confirmed attribution, 3 valid latency samples, provider score, and all selected functional services confirmed within 15 minutes.",
+    "missingTitle": "Why composite score is unavailable",
+    "actions": {
+      "sortScore": "Sort by quality",
+      "favorite": "Toggle favorite",
+      "viewReport": "View Report"
+    },
+    "filters": {
+      "favorites": "Favorites",
+      "residential": "Residential",
+      "validScore": "Valid Score",
+      "allServices": "All Services"
+    },
+    "metrics": {
+      "latency": "Latency",
+      "purity": "Purity",
+      "services": "Services",
+      "delayTestUrl": "Latency test URL"
+    },
+    "status": {
+      "pending": "Pending",
+      "noScore": "Unscored",
+      "expired": "Expired",
+      "unattributed": "Unattributed",
+      "unconfirmed": "Unconfirmed",
+      "noSource": "No source",
+      "exitUnconfirmed": "Exit unconfirmed"
+    },
+    "missingReasons": {
+      "unattributed": "Not attributable to a single node",
+      "expired": "Observation expired (>15m)",
+      "empty_target_set": "No functional services selected",
+      "missing_latency_samples": "Fewer than 3 valid latency samples",
+      "missing_latency_samples_count": "Latency samples {{count}}/3",
+      "missing_purity_score": "Missing provider purity score for this IP family",
+      "missing_score_source": "Missing score source metadata",
+      "unconfirmed_services": "Some selected services are unconfirmed",
+      "service_exit_unconfirmed": "Service exit unconfirmed",
+      "incomparable_baseline": "Baseline mismatch (URL/targets/provider/scale)"
+    }
   }
 }

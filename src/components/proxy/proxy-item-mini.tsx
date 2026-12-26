@@ -1,5 +1,13 @@
-import { CheckCircleOutlineRounded } from '@mui/icons-material'
-import { alpha, Box, ListItemButton, styled, Typography } from '@mui/material'
+import { CheckCircleOutlineRounded, StarRounded } from '@mui/icons-material'
+import {
+  alpha,
+  Box,
+  Chip,
+  ListItemButton,
+  styled,
+  Typography,
+} from '@mui/material'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseLoading } from '@/components/base'
@@ -11,6 +19,9 @@ import {
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
 import { extractNodeFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
+
+import { NodeQualityDialog } from './node-quality-dialog'
+import { useNodeQuality } from './use-node-quality'
 
 interface Props {
   group: ProxyGroupView
@@ -29,6 +40,7 @@ export const ProxyItemMini = (props: Props) => {
   const { flag, displayName } = extractNodeFlag(name)
   const type = unresolved ? member.ref.reason : (details?.type ?? '')
   const now = member.kind === 'group' ? member.group.now : undefined
+  const [detailOpen, setDetailOpen] = useState(false)
 
   const { t } = useTranslation()
 
@@ -37,6 +49,10 @@ export const ProxyItemMini = (props: Props) => {
     member,
     group.name,
   )
+  const { diag, targetNameMap, lookupMember, toggleMemberFavorite } =
+    useNodeQuality('ipv4')
+  const quality = lookupMember(member, group.name)
+  const score = quality.score
 
   return (
     <ListItemButton
@@ -109,6 +125,11 @@ export const ProxyItemMini = (props: Props) => {
               {flag}
             </Box>
           )}
+          {quality.isFavorite && (
+            <StarRounded
+              sx={{ fontSize: 13, color: 'warning.main', flexShrink: 0 }}
+            />
+          )}
           <Box
             component="span"
             sx={{
@@ -179,8 +200,34 @@ export const ProxyItemMini = (props: Props) => {
         )}
       </Box>
       <Box
-        sx={{ ml: 0.5, color: 'primary.main', display: isPreset ? 'none' : '' }}
+        sx={{
+          ml: 0.5,
+          color: 'primary.main',
+          display: isPreset ? 'none' : 'flex',
+          alignItems: 'center',
+          gap: 0.4,
+          flexShrink: 0,
+        }}
       >
+        {member.kind === 'node' && score && score.total !== null && (
+          <Chip
+            size="small"
+            color={
+              score.total >= 80
+                ? 'success'
+                : score.total >= 60
+                  ? 'info'
+                  : 'warning'
+            }
+            label={`${score.total}`}
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setDetailOpen(true)
+            }}
+            sx={{ height: 18, fontSize: '0.64rem', minWidth: 28, px: 0 }}
+          />
+        )}
         {!unresolved && delayValue === -2 && (
           <Widget>
             <BaseLoading />
@@ -244,6 +291,19 @@ export const ProxyItemMini = (props: Props) => {
         >
           📌
         </span>
+      )}
+      {detailOpen && (
+        <NodeQualityDialog
+          open
+          onClose={() => setDetailOpen(false)}
+          nodeName={name}
+          score={score}
+          snapshot={quality.snapshot}
+          isFavorite={quality.isFavorite}
+          onToggleFavorite={() => toggleMemberFavorite(member)}
+          selectedFunctionalTargetIds={diag.selectedTargetIds}
+          targetNameMap={targetNameMap}
+        />
       )}
     </ListItemButton>
   )

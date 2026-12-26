@@ -1,7 +1,13 @@
-import { CheckCircleOutlineRounded } from '@mui/icons-material'
+import {
+  CheckCircleOutlineRounded,
+  StarBorderRounded,
+  StarRounded,
+} from '@mui/icons-material'
 import {
   alpha,
   Box,
+  Chip,
+  IconButton,
   ListItem,
   ListItemButton,
   ListItemIcon,
@@ -10,6 +16,7 @@ import {
   type SxProps,
   type Theme,
 } from '@mui/material'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseLoading } from '@/components/base'
@@ -21,6 +28,9 @@ import {
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
 import { extractNodeFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
+
+import { NodeQualityDialog } from './node-quality-dialog'
+import { useNodeQuality } from './use-node-quality'
 
 interface Props {
   group: ProxyGroupView
@@ -58,12 +68,17 @@ export const ProxyItem = (props: Props) => {
   const { flag, displayName } = extractNodeFlag(name)
   const type = unresolved ? member.ref.reason : (details?.type ?? '')
   const now = member.kind === 'group' ? member.group.now : undefined
+  const [detailOpen, setDetailOpen] = useState(false)
 
   // -1/<=0 为不显示，-2 为 loading
   const { delayValue, isPreset, timeout, onDelay } = useProxyDelayState(
     member,
     group.name,
   )
+  const { diag, targetNameMap, lookupMember, toggleMemberFavorite } =
+    useNodeQuality('ipv4')
+  const quality = lookupMember(member, group.name)
+  const score = quality.score
 
   return (
     <ListItem sx={sx}>
@@ -151,6 +166,67 @@ export const ProxyItem = (props: Props) => {
           }
         />
 
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.5,
+            mr: 0.5,
+            flexShrink: 0,
+          }}
+        >
+          {member.kind === 'node' && (
+            <IconButton
+              size="small"
+              aria-label={t('proxies.quality.actions.favorite')}
+              disabled={quality.ambiguous}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                toggleMemberFavorite(member)
+              }}
+              sx={{
+                p: 0.25,
+                color: quality.isFavorite ? 'warning.main' : 'text.disabled',
+              }}
+            >
+              {quality.isFavorite ? (
+                <StarRounded sx={{ fontSize: 15 }} />
+              ) : (
+                <StarBorderRounded sx={{ fontSize: 15 }} />
+              )}
+            </IconButton>
+          )}
+          {member.kind === 'node' && score && (
+            <Chip
+              size="small"
+              color={
+                score.total !== null
+                  ? score.total >= 80
+                    ? 'success'
+                    : score.total >= 60
+                      ? 'info'
+                      : 'warning'
+                  : 'default'
+              }
+              variant={score.total !== null ? 'filled' : 'outlined'}
+              label={
+                score.total !== null
+                  ? `${score.total}`
+                  : score.expired
+                    ? t('proxies.quality.status.expired')
+                    : t('proxies.quality.status.unconfirmed')
+              }
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setDetailOpen(true)
+              }}
+              sx={{ height: 20, fontSize: '0.68rem', minWidth: 34 }}
+            />
+          )}
+        </Box>
+
         <ListItemIcon
           sx={{
             justifyContent: 'flex-end',
@@ -208,6 +284,20 @@ export const ProxyItem = (props: Props) => {
           )}
         </ListItemIcon>
       </ListItemButton>
+
+      {detailOpen && (
+        <NodeQualityDialog
+          open
+          onClose={() => setDetailOpen(false)}
+          nodeName={name}
+          score={score}
+          snapshot={quality.snapshot}
+          isFavorite={quality.isFavorite}
+          onToggleFavorite={() => toggleMemberFavorite(member)}
+          selectedFunctionalTargetIds={diag.selectedTargetIds}
+          targetNameMap={targetNameMap}
+        />
+      )}
     </ListItem>
   )
 }

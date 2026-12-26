@@ -11,7 +11,8 @@ import type {
   JsonValue,
   ListenerProbe,
   ProxyPortSettings,
-  UnlockItem,
+  ServiceBatchEvent_Deserialize,
+  ServiceTargetRequest,
   ProxyViewV1_Serialize as ProxyViewV1,
   ProfileSelection,
   ProfilePatch,
@@ -28,7 +29,10 @@ export type {
   ProxyPortSettings,
   ListenerTransport,
   ListenerProbe,
+  ServiceBatchEvent_Deserialize,
+  ServiceTargetRequest,
   UnlockItem,
+  UnlockItem_Serialize,
   AppUpdatePolicy_Serialize as AppUpdatePolicy,
 } from './bindings'
 
@@ -506,16 +510,16 @@ export async function getUnlockItems() {
   return commands.getUnlockItems()
 }
 
-export async function checkMediaUnlock(onComplete: Channel<UnlockItem>) {
-  return commands.checkMediaUnlock(onComplete)
+export async function checkServiceBatch(
+  batchId: string,
+  targets: ServiceTargetRequest[],
+  onComplete: Channel<ServiceBatchEvent_Deserialize>,
+) {
+  return commands.checkServiceBatch(batchId, targets, onComplete)
 }
 
-export async function checkMediaUnlockItem(name: string) {
-  return commands.checkMediaUnlockItem(name)
-}
-
-export async function checkCustomUnlockItem(name: string, url: string) {
-  return commands.checkCustomUnlockItem(name, url)
+export async function cancelServiceBatch(batchId: string) {
+  return commands.cancelServiceBatch(batchId)
 }
 
 export async function getAppUpdatePolicy() {

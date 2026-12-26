@@ -10,7 +10,6 @@ import {
   Box,
   Button,
   Chip,
-  Divider,
   FormControlLabel,
   IconButton,
   LinearProgress,
@@ -29,17 +28,16 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { BaseDialog } from '@/components/base'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useVisibility } from '@/hooks/use-visibility'
 import type {
-  IpFieldBasis,
   IpInfo,
   IpNetworkTypeValue,
   IpPurityLevel,
-  IpPurityMismatch,
   IpRegistrationStatus,
 } from '@/services/api'
+import { diagnosticController } from '@/services/diagnostic-controller'
+import { DIAGNOSTIC_COMPARABLE_WINDOW_MS } from '@/services/diagnostic-types'
 import {
   type IpCheckContext,
   ipCheckController,
@@ -47,6 +45,7 @@ import {
 import { countryCodeToFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
 
 import { EnhancedCard } from './enhanced-card'
+import { IpHealthReportDialog } from './ip-health-report-dialog'
 
 const TICK_INTERVAL_MS = 5_000
 
@@ -179,6 +178,12 @@ const IPInfoCardContainer = forwardRef<HTMLElement, IPInfoCardContainerProps>(
   },
 )
 
+const formatAsn = (asn: number | null | undefined): string =>
+  asn !== null && asn !== undefined ? `AS${asn}` : 'N/A'
+
+const formatFamilyLabel = (family: IpInfo['family']): string =>
+  family === 'ipv6' ? 'IPv6' : 'IPv4'
+
 const formatCoordinates = (observation: IpInfo | null | undefined): string => {
   if (
     observation &&
@@ -188,24 +193,6 @@ const formatCoordinates = (observation: IpInfo | null | undefined): string => {
     return `${observation.longitude.toFixed(2)}, ${observation.latitude.toFixed(2)}`
   }
   return 'N/A'
-}
-
-const formatAsn = (asn: number | null | undefined): string =>
-  asn !== null && asn !== undefined ? `AS${asn}` : 'N/A'
-
-const formatFamilyLabel = (family: IpInfo['family']): string =>
-  family === 'ipv6' ? 'IPv6' : 'IPv4'
-
-const formatObservedTime = (observedAt: number): string => {
-  try {
-    return new Date(observedAt).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
-  } catch {
-    return ''
-  }
 }
 
 export const IpInfoCard = () => {
@@ -239,6 +226,7 @@ export const IpInfoCard = () => {
 
   useEffect(() => {
     ipCheckController.setActive(true)
+    diagnosticController.init().catch(() => {})
     return () => {
       ipCheckController.setActive(false)
     }
@@ -322,42 +310,6 @@ export const IpInfoCard = () => {
     }
   }
 
-  const getBasisLabel = (basis: IpFieldBasis): string => {
-    switch (basis) {
-      case 'provider':
-        return t('home.components.ipInfo.purity.basis.provider')
-      case 'local_inferred':
-        return t('home.components.ipInfo.purity.basis.local_inferred')
-      case 'unknown':
-        return t('home.components.ipInfo.purity.basis.unknown')
-    }
-  }
-
-  const getMismatchReasonLabel = (
-    reason: IpPurityMismatch['reason'],
-  ): string => {
-    switch (reason) {
-      case 'ip_mismatch':
-        return t('home.components.ipInfo.purity.mismatchReasons.ip_mismatch')
-      case 'missing_target_ip':
-        return t(
-          'home.components.ipInfo.purity.mismatchReasons.missing_target_ip',
-        )
-      case 'invalid_target_ip':
-        return t(
-          'home.components.ipInfo.purity.mismatchReasons.invalid_target_ip',
-        )
-      case 'rir_range_mismatch':
-        return t(
-          'home.components.ipInfo.purity.mismatchReasons.rir_range_mismatch',
-        )
-      case 'rir_missing_target':
-        return t(
-          'home.components.ipInfo.purity.mismatchReasons.rir_missing_target',
-        )
-    }
-  }
-
   const getExitScopeInfo = (
     context: IpCheckContext | null,
   ): { label: string; note: string | null } => {
@@ -418,6 +370,10 @@ export const IpInfoCard = () => {
     checkState.dataIdentityKey === checkState.context.identityKey
       ? checkState.data
       : null
+
+  const isExpired =
+    ipInfo !== null &&
+    nowTs - ipInfo.observedAt > DIAGNOSTIC_COMPARABLE_WINDOW_MS
 
   const exitScope = getExitScopeInfo(checkState.context)
   const remainingSeconds =
@@ -582,13 +538,30 @@ export const IpInfoCard = () => {
               }}
             />
           </Tooltip>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ flexShrink: 0, fontSize: '0.7rem' }}
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.5,
+              flexShrink: 0,
+            }}
           >
-            {formatRelativeObserved(ipInfo.observedAt)}
-          </Typography>
+            {isExpired && (
+              <Chip
+                size="small"
+                color="warning"
+                label={t('home.components.ipInfo.report.expiredBadge')}
+                sx={{ height: 18, fontSize: '0.65rem' }}
+              />
+            )}
+            <Typography
+              variant="caption"
+              color={isExpired ? 'warning.main' : 'text.secondary'}
+              sx={{ flexShrink: 0, fontSize: '0.7rem' }}
+            >
+              {formatRelativeObserved(ipInfo.observedAt)}
+            </Typography>
+          </Box>
         </Box>
 
         <Box
@@ -897,245 +870,23 @@ export const IpInfoCard = () => {
     )
   }
 
-  const renderObservationDetails = (
-    observation: IpInfo,
-    showFamilyHeading: boolean,
-  ) => {
-    const obsPurity = observation.purity
-    const obsLocation = [observation.city, observation.region]
-      .filter(Boolean)
-      .join(', ')
-    const obsHasScore =
-      obsPurity.score.convertedPurityScore !== null &&
-      obsPurity.score.riskScore !== null
-
-    const scoreSummary = obsHasScore
-      ? `${t('home.components.ipInfo.purity.scoreSummary', {
-          purity: obsPurity.score.convertedPurityScore,
-          risk: obsPurity.score.riskScore,
-        })} (${getRiskLevelLabel(obsPurity.score.riskLevel)})`
-      : unknownLabel
-
-    const scoreMetaParts = [
-      obsPurity.score.provider
-        ? `${t('home.components.ipInfo.moreInfo.provider')}: ${obsPurity.score.provider}`
-        : null,
-      `${t('home.components.ipInfo.purity.basisLabel')}: ${getBasisLabel(obsPurity.score.basis)}`,
-      obsPurity.score.scale
-        ? `${t('home.components.ipInfo.purity.scale')}: ${obsPurity.score.scale}`
-        : null,
-    ].filter(Boolean)
-
-    const typeMetaParts = [
-      obsPurity.networkType.provider
-        ? `${t('home.components.ipInfo.moreInfo.provider')}: ${obsPurity.networkType.provider}`
-        : null,
-      `${t('home.components.ipInfo.purity.basisLabel')}: ${getBasisLabel(obsPurity.networkType.basis)}`,
-      obsPurity.networkType.rawValue
-        ? `${t('home.components.ipInfo.purity.rawValue')}: ${obsPurity.networkType.rawValue}`
-        : null,
-    ].filter(Boolean)
-
-    const registrationMetaParts = [
-      obsPurity.registration.provider
-        ? `${t('home.components.ipInfo.moreInfo.provider')}: ${obsPurity.registration.provider}`
-        : null,
-      `${t('home.components.ipInfo.purity.basisLabel')}: ${getBasisLabel(obsPurity.registration.basis)}`,
-      obsPurity.registration.rawValue
-        ? `${t('home.components.ipInfo.purity.rawValue')}: ${obsPurity.registration.rawValue}`
-        : null,
-    ].filter(Boolean)
-
-    return (
-      <Box
-        key={`${observation.family}:${observation.normalizedIp}`}
-        sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}
-      >
-        {showFamilyHeading && (
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.25 }}>
-            {t('home.components.ipInfo.moreInfo.dualStackTitle')} ·{' '}
-            {formatFamilyLabel(observation.family)}
-          </Typography>
-        )}
-        <InfoItem
-          label={t('home.components.ipInfo.labels.addressFamily')}
-          value={formatFamilyLabel(observation.family)}
-          fallback={unknownLabel}
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.labels.isp')}
-          value={observation.organization}
-          fallback={unknownLabel}
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.labels.org')}
-          value={observation.asn_organization}
-          fallback={unknownLabel}
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.labels.location')}
-          value={obsLocation}
-          fallback={unknownLabel}
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.labels.timezone')}
-          value={observation.timezone}
-          fallback={unknownLabel}
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.moreInfo.country')}
-          value={
-            observation.country
-              ? `${observation.country}${observation.country_code ? ` (${observation.country_code})` : ''}`
-              : undefined
-          }
-          fallback={unknownLabel}
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.labels.asn')}
-          value={formatAsn(observation.asn)}
-          fallback="N/A"
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.moreInfo.coordinates')}
-          value={formatCoordinates(observation)}
-          fallback="N/A"
-          labelMinWidth={96}
-        />
-
-        <Divider sx={{ my: 0.5 }} />
-
-        <InfoItem
-          label={t('home.components.ipInfo.moreInfo.scoreSection')}
-          value={`${scoreSummary} (${scoreMetaParts.join(' · ')})`}
-          fallback={unknownLabel}
-          valueColor={PURITY_TEXT_COLOR_MAP[obsPurity.score.riskLevel]}
-          labelMinWidth={96}
-        />
-        {obsHasScore && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ pl: '104px', mt: -0.5, mb: 0.5 }}
-          >
-            {t('home.components.ipInfo.purity.convertedHint')}
-          </Typography>
-        )}
-        <InfoItem
-          label={t('home.components.ipInfo.moreInfo.typeSection')}
-          value={`${getNetworkTypeLabel(obsPurity.networkType.value)} (${typeMetaParts.join(' · ')})`}
-          fallback={unknownLabel}
-          valueColor={NETWORK_TYPE_COLOR_MAP[obsPurity.networkType.value]}
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.moreInfo.registrationSection')}
-          value={`${getRegistrationLabel(obsPurity.registration.status)} (${registrationMetaParts.join(' · ')})`}
-          fallback={unknownLabel}
-          valueColor={REGISTRATION_COLOR_MAP[obsPurity.registration.status]}
-          labelMinWidth={96}
-        />
-        <InfoItem
-          label={t('home.components.ipInfo.moreInfo.providerSummary')}
-          value={
-            obsPurity.providerSummary ||
-            observation.baseProvider ||
-            t('home.components.ipInfo.moreInfo.fallbackProvider')
-          }
-          fallback={unknownLabel}
-          labelMinWidth={96}
-        />
-
-        {observation.mismatches.length > 0 && (
-          <Box sx={{ mt: 0.5 }}>
-            <Typography
-              variant="caption"
-              color="warning.main"
-              sx={{ fontWeight: 600, display: 'block', mb: 0.25 }}
-            >
-              {t('home.components.ipInfo.purity.mismatchTitle')}
-            </Typography>
-            {observation.mismatches.map((mismatch) => (
-              <Typography
-                key={`${mismatch.provider}:${mismatch.reason}:${mismatch.receivedTarget ?? 'none'}`}
-                variant="caption"
-                color="text.secondary"
-                sx={{ display: 'block' }}
-              >
-                • {mismatch.provider}: {getMismatchReasonLabel(mismatch.reason)}
-              </Typography>
-            ))}
-          </Box>
-        )}
-      </Box>
-    )
-  }
-
   return (
     <>
       <IPInfoCardContainer
         ref={containerRef}
-        canOpenMoreInfo={!checkState.isLoading && Boolean(ipInfo)}
+        canOpenMoreInfo={checkState.context !== null}
         onOpenMoreInfo={handleOpenMoreInfo}
         onRefresh={handleRefresh}
       >
         {mainElement}
       </IPInfoCardContainer>
 
-      <BaseDialog
+      <IpHealthReportDialog
         open={moreInfoOpen}
-        title={t('home.components.ipInfo.moreInfo.title')}
-        contentSx={{ width: 460, maxWidth: '100%', pt: 1 }}
-        disableCancel
-        okBtn={t('shared.actions.close')}
-        onOk={handleCloseMoreInfo}
         onClose={handleCloseMoreInfo}
-      >
-        {ipInfo && (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <InfoItem
-              label={t('home.components.ipInfo.labels.exitScope')}
-              value={exitScope.label}
-              fallback={unknownLabel}
-              labelMinWidth={96}
-            />
-            {exitScope.note && (
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ pl: '104px', mt: -0.75 }}
-              >
-                {exitScope.note}
-              </Typography>
-            )}
-            <InfoItem
-              label={t('home.components.ipInfo.labels.observedAt')}
-              value={`${formatObservedTime(ipInfo.observedAt)} (${formatRelativeObserved(ipInfo.observedAt)})`}
-              fallback={unknownLabel}
-              labelMinWidth={96}
-            />
-
-            <Divider sx={{ my: 0.5 }} />
-
-            {ipInfo.observations.map((observation, index) => (
-              <Box key={`${observation.family}:${observation.normalizedIp}`}>
-                {index > 0 && <Divider sx={{ my: 1.25 }} />}
-                {renderObservationDetails(
-                  observation,
-                  ipInfo.observations.length > 1,
-                )}
-              </Box>
-            ))}
-          </Box>
-        )}
-      </BaseDialog>
+        showIpOnScreen={showIp}
+        nowTs={nowTs}
+      />
     </>
   )
 }

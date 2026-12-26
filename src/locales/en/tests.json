@@ -51,7 +51,11 @@
     "page": {
       "actions": {
         "add": "Add",
-        "testing": "Testing..."
+        "testing": "Testing...",
+        "cancel": "Cancel",
+        "retryFailed": "Retry Failed ({{count}})",
+        "testSelected": "Test Selected ({{count}})",
+        "selectItem": "Select {{name}}"
       },
       "customModal": {
         "title": "Add Test Target",
@@ -62,14 +66,63 @@
           "duplicateName": "A test target with this name already exists",
           "invalidUrl": "Enter a valid HTTP/HTTPS URL",
           "credentialsForbidden": "Test URL must not include a username or password"
-        }
+        },
+        "editTitle": "Edit Test Target",
+        "categoryLabel": "Category"
       },
       "empty": "No unlock test items",
       "messages": {
         "detectionFailedWithName": "Detection failed for {{name}}",
         "detectionTimeout": "Detection timeout or failed"
       },
-      "title": "Unlock Test"
+      "title": "Availability Center",
+      "attribution": {
+        "confirmed": "Attributed · {{node}}",
+        "unattributed": "Current environment (not attributed to a single node)"
+      },
+      "batchHint": "Max concurrency: {{concurrency}} · 15s/target · 60s/batch",
+      "legacyPendingRetest": "Legacy · Retest required",
+      "inScoreSet": "In Score",
+      "rateLimitCooldown": "Rate-limit cooldown: {{seconds}}s",
+      "exitEvidence": {
+        "confirmed": "Exit {{family}}",
+        "unconfirmed": "Exit unconfirmed"
+      }
     }
+  },
+  "categories": {
+    "all": "All",
+    "ai": "AI",
+    "dev": "Dev",
+    "media": "Media",
+    "social": "Social",
+    "custom": "Custom",
+    "other": "Other"
+  },
+  "filters": {
+    "all": "All Status",
+    "available": "Available",
+    "restricted": "Restricted",
+    "unconfirmed": "Unconfirmed",
+    "failed": "Failed"
+  },
+  "goals": {
+    "webReachability": "Web Reachable Only"
+  },
+  "outcomes": {
+    "pending": "Pending",
+    "available": "Available",
+    "restricted": "Restricted",
+    "web_reachable": "Web Reachable",
+    "region_only": "Region Only",
+    "challenge": "Challenge",
+    "login_required": "Login Required",
+    "forbidden": "Forbidden (403)",
+    "rate_limited": "Rate Limited (429)",
+    "error_tls": "TLS Error",
+    "error_dns": "DNS Error",
+    "error_timeout": "Timeout",
+    "error_network": "Network Error",
+    "cancelled": "Cancelled"
   }
 }

@@ -51,7 +51,11 @@
     "page": {
       "actions": {
         "add": "添加",
-        "testing": "测试中..."
+        "testing": "测试中...",
+        "cancel": "取消",
+        "retryFailed": "仅重试失败项 ({{count}})",
+        "testSelected": "仅测所选 ({{count}})",
+        "selectItem": "选择 {{name}}"
       },
       "customModal": {
         "title": "添加测试目标",
@@ -62,14 +66,63 @@
           "duplicateName": "该测试目标名称已存在",
           "invalidUrl": "请输入有效的 HTTP/HTTPS 网址",
           "credentialsForbidden": "测试网址不能包含用户名或密码"
-        }
+        },
+        "editTitle": "编辑测试目标",
+        "categoryLabel": "分类"
       },
       "empty": "暂无解锁测试项目",
       "messages": {
         "detectionFailedWithName": "{{name}} 检测失败",
         "detectionTimeout": "检测超时或失败"
       },
-      "title": "解锁测试"
+      "title": "AI 与网站可用性中心",
+      "attribution": {
+        "confirmed": "已归属节点 · {{node}}",
+        "unattributed": "当前环境结果（无法归属单一节点）"
+      },
+      "batchHint": "共享并发上限：{{concurrency}} · 单目标 15s · 整批 60s",
+      "legacyPendingRetest": "旧记录 · 待复测",
+      "inScoreSet": "计入评分",
+      "rateLimitCooldown": "限流冷却中：{{seconds}}s",
+      "exitEvidence": {
+        "confirmed": "出口 {{family}}",
+        "unconfirmed": "出口未确认"
+      }
     }
+  },
+  "categories": {
+    "all": "全部",
+    "ai": "AI",
+    "dev": "开发",
+    "media": "影音",
+    "social": "社交",
+    "custom": "自定义",
+    "other": "其他"
+  },
+  "filters": {
+    "all": "全部状态",
+    "available": "可用/可达",
+    "restricted": "受限",
+    "unconfirmed": "未确认",
+    "failed": "失败/取消"
+  },
+  "goals": {
+    "webReachability": "仅网页可达"
+  },
+  "outcomes": {
+    "pending": "待检测",
+    "available": "功能可用",
+    "restricted": "功能受限",
+    "web_reachable": "网页可访问",
+    "region_only": "仅识别地区",
+    "challenge": "验证页",
+    "login_required": "需登录",
+    "forbidden": "访问被拒 (403)",
+    "rate_limited": "请求限流 (429)",
+    "error_tls": "TLS 校验失败",
+    "error_dns": "DNS 失败",
+    "error_timeout": "超时",
+    "error_network": "网络异常",
+    "cancelled": "已取消"
   }
 }

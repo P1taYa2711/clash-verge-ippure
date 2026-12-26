@@ -6,12 +6,17 @@ export interface CustomUnlockTarget {
   url: string
 }
 
-export type UnlockDisplayItem = UnlockItem & {
+type LegacyUnlockItem = Pick<
+  UnlockItem,
+  'name' | 'status' | 'region' | 'check_time'
+>
+
+export type UnlockDisplayItem = LegacyUnlockItem & {
   url?: string
   isCustom?: boolean
 }
 
-export const normalizeUnlockName = (name: string) => name.trim().toLowerCase()
+const normalizeUnlockName = (name: string) => name.trim().toLowerCase()
 
 export const formatDisplayHost = (rawUrl?: string): string => {
   if (!rawUrl) return ''
@@ -26,14 +31,17 @@ export const formatDisplayHost = (rawUrl?: string): string => {
 
 const getStatusPriority = (status: string) => (status === 'Pending' ? 0 : 1)
 
-const mergeOptionalFields = (preferred: UnlockItem, fallback: UnlockItem) => ({
+const mergeOptionalFields = (
+  preferred: LegacyUnlockItem,
+  fallback: LegacyUnlockItem,
+) => ({
   ...preferred,
   region: preferred.region ?? fallback.region,
   check_time: preferred.check_time ?? fallback.check_time,
 })
 
-export const dedupeUnlockItems = (items: UnlockItem[]): UnlockItem[] => {
-  const map = new Map<string, UnlockItem>()
+const dedupeUnlockItems = (items: LegacyUnlockItem[]): LegacyUnlockItem[] => {
+  const map = new Map<string, LegacyUnlockItem>()
 
   items.forEach((item) => {
     const key = normalizeUnlockName(item.name)
@@ -94,9 +102,9 @@ export const parseStoredCustomTargets = (
 }
 
 export const mergeUnlockItems = (
-  builtinItems: UnlockItem[],
+  builtinItems: LegacyUnlockItem[],
   customTargets: CustomUnlockTarget[],
-  storedResults: UnlockItem[],
+  storedResults: LegacyUnlockItem[],
 ): UnlockDisplayItem[] => {
   const existingMap = new Map(
     dedupeUnlockItems(storedResults).map((item) => [

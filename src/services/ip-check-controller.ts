@@ -18,6 +18,8 @@ import {
   type IpCheckErrorCode,
   type IpCheckResult,
 } from './api'
+import type { AttributionReason, ExitAttribution } from './diagnostic-types'
+import { buildNodeIdentityMap } from './node-identity'
 
 export const IP_CHECK_DEBOUNCE_MS = 1500
 export const IP_CHECK_REFRESH_INTERVAL_MS = 300_000
@@ -31,6 +33,7 @@ export interface IpCheckContext extends IpCheckContextSummary {
   proxyPort: number | null
   runningMode: string | null
   coreEpoch: number
+  attribution: ExitAttribution
 }
 
 interface DeriveIpCheckContextInput {
@@ -106,6 +109,8 @@ const normalizeMode = (rawMode?: string | null): IpCheckProxyMode => {
   return 'unknown'
 }
 
+const AUTO_GROUP_TYPES = new Set(['URLTest', 'Fallback', 'LoadBalance'])
+
 const resolveChainFromGroup = (
   view: ProxyViewV1,
   entry: ProxyGroupView,
@@ -113,17 +118,33 @@ const resolveChainFromGroup = (
   chain: string[]
   uncertain: boolean
   leafFingerprint: string
+  usedAutoGroup: boolean
+  leafRecordId: string | null
+  leafNodeName: string | null
+  leafNodeType: string | null
+  leafApiName: string | null
+  leafProviderName: string | null
 } => {
   const chain: string[] = [entry.name]
   const visited = new Set<string>([entry.name])
   let group: ProxyGroupView | undefined = entry
+  let usedAutoGroup = false
 
   while (group) {
+    if (AUTO_GROUP_TYPES.has(group.type)) {
+      usedAutoGroup = true
+    }
     if (!DETERMINISTIC_GROUP_TYPES.has(group.type)) {
       return {
         chain,
         uncertain: true,
         leafFingerprint: `${group.name}:${group.type}`,
+        usedAutoGroup,
+        leafRecordId: null,
+        leafNodeName: null,
+        leafNodeType: null,
+        leafApiName: null,
+        leafProviderName: null,
       }
     }
 
@@ -133,6 +154,12 @@ const resolveChainFromGroup = (
         chain,
         uncertain: true,
         leafFingerprint: `${group.name}:empty`,
+        usedAutoGroup,
+        leafRecordId: null,
+        leafNodeName: null,
+        leafNodeType: null,
+        leafApiName: null,
+        leafProviderName: null,
       }
     }
 
@@ -144,6 +171,12 @@ const resolveChainFromGroup = (
           chain,
           uncertain: false,
           leafFingerprint: `builtin:${nowName}`,
+          usedAutoGroup,
+          leafRecordId: null,
+          leafNodeName: null,
+          leafNodeType: null,
+          leafApiName: null,
+          leafProviderName: null,
         }
       }
       chain.push(nowName)
@@ -151,6 +184,12 @@ const resolveChainFromGroup = (
         chain,
         uncertain: true,
         leafFingerprint: `unresolved:${nowName}`,
+        usedAutoGroup,
+        leafRecordId: null,
+        leafNodeName: null,
+        leafNodeType: null,
+        leafApiName: null,
+        leafProviderName: null,
       }
     }
 
@@ -162,6 +201,13 @@ const resolveChainFromGroup = (
         chain,
         uncertain: false,
         leafFingerprint: `node:${node.recordId}${dialerSuffix}`,
+        usedAutoGroup,
+        leafRecordId: node.recordId,
+        leafNodeName: node.name,
+        leafNodeType: node.type,
+        leafApiName: node.source.proxyName,
+        leafProviderName:
+          node.source.kind === 'provider' ? node.source.providerName : null,
       }
     }
 
@@ -171,6 +217,12 @@ const resolveChainFromGroup = (
         chain,
         uncertain: true,
         leafFingerprint: `cycle:${nextGroup.name}`,
+        usedAutoGroup,
+        leafRecordId: null,
+        leafNodeName: null,
+        leafNodeType: null,
+        leafApiName: null,
+        leafProviderName: null,
       }
     }
 
@@ -179,7 +231,17 @@ const resolveChainFromGroup = (
     group = nextGroup
   }
 
-  return { chain, uncertain: true, leafFingerprint: 'unknown' }
+  return {
+    chain,
+    uncertain: true,
+    leafFingerprint: 'unknown',
+    usedAutoGroup,
+    leafRecordId: null,
+    leafNodeName: null,
+    leafNodeType: null,
+    leafApiName: null,
+    leafProviderName: null,
+  }
 }
 
 const findGroupByName = (
@@ -230,11 +292,22 @@ export const deriveIpCheckContext = (
   let exitLabel: string | null = null
   let routeFingerprint = 'unknown'
 
+  let attribution: ExitAttribution = {
+    attributable: false,
+    nodeKey: null,
+    recordId: null,
+    nodeName: null,
+    nodeType: null,
+    sourceLabel: null,
+    reason: 'non_node_exit',
+  }
+
   if (mode === 'direct') {
     chain = ['DIRECT']
     chainUncertain = false
     exitLabel = 'DIRECT'
     routeFingerprint = 'DIRECT'
+    attribution = { ...attribution, reason: 'direct_mode' }
   } else if (mode === 'global') {
     if (input.proxyView?.global) {
       const resolved = resolveChainFromGroup(
@@ -247,17 +320,56 @@ export const deriveIpCheckContext = (
         ? null
         : (resolved.chain[resolved.chain.length - 1] ?? null)
       routeFingerprint = `GLOBAL:${resolved.chain.join('>')}#${resolved.leafFingerprint}`
+
+      let reason: AttributionReason = 'non_node_exit'
+      if (!hasProxyPort) {
+        reason = 'no_proxy_port'
+      } else if (resolved.usedAutoGroup) {
+        reason = 'auto_group'
+      } else if (resolved.uncertain) {
+        reason = 'uncertain_chain'
+      } else if (resolved.leafRecordId) {
+        const identities = buildNodeIdentityMap(profileUid, input.proxyView)
+        const entry = identities.get(resolved.leafRecordId)
+        if (!entry || entry.ambiguous || !entry.nodeKey) {
+          reason = 'ambiguous_node_identity'
+        } else {
+          attribution = {
+            attributable: true,
+            nodeKey: entry.nodeKey,
+            recordId: resolved.leafRecordId,
+            nodeName: resolved.leafNodeName,
+            nodeType: resolved.leafNodeType,
+            sourceLabel: entry.sourceLabel,
+            apiName: resolved.leafApiName,
+            providerName: resolved.leafProviderName,
+            reason: 'confirmed',
+          }
+          reason = 'confirmed'
+        }
+      }
+      if (!attribution.attributable) {
+        attribution = { ...attribution, reason }
+      }
     } else {
       chain = []
       chainUncertain = true
       exitLabel = null
       routeFingerprint = 'GLOBAL:unavailable'
+      attribution = {
+        ...attribution,
+        reason: hasProxyPort ? 'uncertain_chain' : 'no_proxy_port',
+      }
     }
   } else if (mode === 'rule') {
     // Rule mode routes per domain/IP, so a single probe represents the exit for
     // this request rather than all apps; track all group selections in identityKey.
     chainUncertain = true
     exitLabel = null
+    attribution = {
+      ...attribution,
+      reason: hasProxyPort ? 'rule_mode' : 'no_proxy_port',
+    }
     if (input.proxyView) {
       const matchTarget = input.rules?.find(
         (rule) =>
@@ -275,6 +387,8 @@ export const deriveIpCheckContext = (
     } else {
       routeFingerprint = 'RULE:unavailable'
     }
+  } else if (!hasProxyPort) {
+    attribution = { ...attribution, reason: 'no_proxy_port' }
   }
 
   const identityKey = JSON.stringify([
@@ -301,6 +415,7 @@ export const deriveIpCheckContext = (
     proxyPort,
     runningMode,
     coreEpoch,
+    attribution,
   }
 }
 

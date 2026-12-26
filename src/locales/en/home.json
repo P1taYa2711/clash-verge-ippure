@@ -164,6 +164,58 @@
           "high": "High Risk",
           "unknown": "Unknown"
         }
+      },
+      "report": {
+        "title": "IP Health Report",
+        "expiredBadge": "Expired",
+        "refreshIp": "Refresh IP",
+        "cancelCheck": "Cancel",
+        "jointCheck": "Joint Check",
+        "copySanitized": "Copy Sanitized Report",
+        "copiedShort": "Copied",
+        "copied": "Sanitized report copied to clipboard",
+        "copyFailed": "Failed to copy sanitized report",
+        "familyNotDetected": "Not detected (does not imply the OS lacks support for this protocol)",
+        "servicesTitle": "Service Availability",
+        "selectTargetsLabel": "Scoring targets",
+        "servicesCounts": "{{available}} available · {{restricted}} restricted · {{unconfirmed}} unconfirmed",
+        "webCounts": "Web {{reachable}}/{{total}}",
+        "retryFailed": "Retry Failed ({{count}})",
+        "viewAllServices": "View All",
+        "changesTitle": "Recent Changes",
+        "saveHistoryOptIn": "Save sanitized history (max 30 / 7d)",
+        "clearHistory": "Clear History",
+        "noHistoryUnattributed": "Current exit cannot be attributed to a single node, so historical comparison is unavailable.",
+        "noHistoryInsufficient": "Not enough comparable history records for this node yet. Enable history saving to track changes.",
+        "noHistoryDiff": "No score or service changes between the latest two comparable records.",
+        "dnsTitle": "DNS Consistency",
+        "dnsConsent": "Consent to check",
+        "dnsRun": "Check DNS",
+        "dnsHint": "Not checked. DNS consistency only runs with explicit consent; a region difference alone does not prove a DNS leak.",
+        "dnsStatus": {
+          "untested": "Not checked",
+          "checking": "Checking...",
+          "observed": "Observed",
+          "error": "Error"
+        },
+        "targetsDisclosure": "Targets: HTTPS IP providers (max 6 req / 15s), latency URL ({{url}}), and selected services. Checks never switch nodes, global mode, system proxy, or TUN.",
+        "progressIp": "IP: {{status}}",
+        "progressDelay": "Latency: {{count}}/{{target}} ({{status}})",
+        "progressServices": "Services: {{done}}/{{total}}",
+        "retryLatency": "Retry Latency",
+        "delayStatus": {
+          "idle": "Idle",
+          "running": "Measuring",
+          "done": "Ready",
+          "failed": "Failed",
+          "skipped": "Skipped",
+          "cancelled": "Cancelled"
+        },
+        "exitUnconfirmedTag": "Exit unconfirmed",
+        "scoreBreakdown": "L={{l}} · P={{p}} · S={{s}}",
+        "scoreMissingLatency": "Latency samples {{count}}/3",
+        "scoreMissingExit": "Service exit unconfirmed",
+        "qualityScoreLabel": "Composite Score"
       }
     },
     "currentProxy": {

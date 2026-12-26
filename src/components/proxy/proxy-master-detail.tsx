@@ -1,15 +1,23 @@
 import {
+  AssessmentOutlined,
   CheckRounded,
   ChevronRightRounded,
   NetworkCheckRounded,
   SearchRounded,
   SortRounded,
+  StarBorderRounded,
+  StarRounded,
 } from '@mui/icons-material'
 import {
   Box,
   Button,
+  Chip,
   CircularProgress,
+  IconButton,
   InputBase,
+  MenuItem,
+  TextField,
+  Tooltip,
   Typography,
   alpha,
   useTheme,
@@ -27,6 +35,7 @@ import {
   useSystemData,
 } from '@/providers/app-data-context'
 import delayManager, { type DelaySnapshot } from '@/services/delay'
+import { compareScoredNodes } from '@/services/node-scoring'
 import {
   findCurrentGroupMember,
   isInteractableMember,
@@ -36,8 +45,10 @@ import {
 } from '@/types/proxy-view'
 import { extractNodeFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
 
+import { NodeQualityDialog } from './node-quality-dialog'
 import { ProxyEmptyState } from './proxy-empty-state'
 import { resolveEmptyListReason } from './proxy-empty-state-model'
+import { useNodeQuality } from './use-node-quality'
 
 interface ProxyMasterDetailProps {
   mode: string
@@ -77,8 +88,27 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
 
   const [selectedGroupName, setSelectedGroupName] = useState<string>('')
   const [searchText, setSearchText] = useState('')
-  const [sortByDelay, setSortByDelay] = useState(false)
+  const [sortMode, setSortMode] = useState<'default' | 'delay' | 'score'>(
+    'default',
+  )
+  const [scoreFamily, setScoreFamily] = useState<'ipv4' | 'ipv6'>('ipv4')
+  const [onlyFavorites, setOnlyFavorites] = useState(false)
+  const [onlyResidential, setOnlyResidential] = useState(false)
+  const [onlyValidScore, setOnlyValidScore] = useState(false)
+  const [serviceFilterId, setServiceFilterId] = useState<string>('')
+  const [detailTarget, setDetailTarget] = useState<{
+    member: ResolvedProxyMember
+    name: string
+  } | null>(null)
   const [checkingGroup, setCheckingGroup] = useState(false)
+
+  const {
+    diag,
+    targetNameMap,
+    activeBaseline,
+    lookupMember,
+    toggleMemberFavorite,
+  } = useNodeQuality(scoreFamily)
 
   const groups: ProxyGroupView[] = useMemo(() => {
     if (!proxyView) return []
@@ -109,18 +139,51 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
 
   const activeMembers = useMemo(() => {
     if (!proxyView || !activeGroup) return []
-    const resolved = activeGroup.members.map((m, idx) => ({
-      idx,
-      member: resolveMember(proxyView, m),
-    }))
+    const resolved = activeGroup.members.map((m, idx) => {
+      const member = resolveMember(proxyView, m)
+      const quality = lookupMember(member, activeGroup.name)
+      return { idx, member, quality }
+    })
     const query = searchText.trim().toLowerCase()
-    const filtered = query
-      ? resolved.filter(({ member }) =>
-          getMemberName(member).toLowerCase().includes(query),
+    const filtered = resolved.filter(({ member, quality }) => {
+      if (query && !getMemberName(member).toLowerCase().includes(query)) {
+        return false
+      }
+      if (onlyFavorites && !quality.isFavorite) return false
+      if (onlyResidential) {
+        const obs = quality.snapshot?.ipObservations.find(
+          (entry) => entry.family === scoreFamily,
         )
-      : resolved
+        if (obs?.purity.networkType.value !== 'residential') return false
+      }
+      if (onlyValidScore && (quality.score?.total ?? null) === null) {
+        return false
+      }
+      if (serviceFilterId) {
+        const svc = quality.snapshot?.serviceResults[serviceFilterId]
+        if (
+          !svc ||
+          svc.legacyPendingRetest ||
+          svc.outcome !== 'available' ||
+          svc.exitEvidence.status !== 'confirmed' ||
+          svc.exitEvidence.family !== scoreFamily
+        ) {
+          return false
+        }
+      }
+      return true
+    })
 
-    if (!sortByDelay) return filtered
+    if (sortMode === 'default') return filtered
+    if (sortMode === 'score') {
+      return [...filtered].sort((a, b) =>
+        compareScoredNodes(
+          { score: a.quality.score, originalIndex: a.idx },
+          { score: b.quality.score, originalIndex: b.idx },
+          activeBaseline,
+        ),
+      )
+    }
 
     return [...filtered].sort((a, b) => {
       const da = getMemberDelay(a.member, activeGroup.name, activeGroupDelays)
@@ -129,7 +192,20 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
       const vb = db > 0 ? db : Number.MAX_SAFE_INTEGER
       return va - vb
     })
-  }, [activeGroup, activeGroupDelays, proxyView, searchText, sortByDelay])
+  }, [
+    activeBaseline,
+    activeGroup,
+    activeGroupDelays,
+    lookupMember,
+    onlyFavorites,
+    onlyResidential,
+    onlyValidScore,
+    proxyView,
+    scoreFamily,
+    searchText,
+    serviceFilterId,
+    sortMode,
+  ])
 
   const activeNowDelay = useMemo(() => {
     if (!activeGroup?.now) return undefined
@@ -303,22 +379,52 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
             size="small"
             variant="outlined"
             startIcon={<SortRounded sx={{ fontSize: 16 }} />}
-            onClick={() => setSortByDelay((prev) => !prev)}
+            onClick={() =>
+              setSortMode((prev) => (prev === 'delay' ? 'default' : 'delay'))
+            }
             sx={{
               borderRadius: '999px',
               px: 1.5,
               py: 0.45,
               fontSize: '12.5px',
-              color: sortByDelay ? 'primary.main' : 'text.primary',
-              borderColor: sortByDelay
-                ? 'primary.main'
-                : 'var(--cv-border-color)',
-              bgcolor: sortByDelay
-                ? alpha(theme.palette.primary.main, 0.12)
-                : 'var(--cv-inset-bg)',
+              color: sortMode === 'delay' ? 'primary.main' : 'text.primary',
+              borderColor:
+                sortMode === 'delay'
+                  ? 'primary.main'
+                  : 'var(--cv-border-color)',
+              bgcolor:
+                sortMode === 'delay'
+                  ? alpha(theme.palette.primary.main, 0.12)
+                  : 'var(--cv-inset-bg)',
             }}
           >
             {t('proxies.page.tooltips.sortDelay')}
+          </Button>
+
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<AssessmentOutlined sx={{ fontSize: 16 }} />}
+            onClick={() =>
+              setSortMode((prev) => (prev === 'score' ? 'default' : 'score'))
+            }
+            sx={{
+              borderRadius: '999px',
+              px: 1.5,
+              py: 0.45,
+              fontSize: '12.5px',
+              color: sortMode === 'score' ? 'primary.main' : 'text.primary',
+              borderColor:
+                sortMode === 'score'
+                  ? 'primary.main'
+                  : 'var(--cv-border-color)',
+              bgcolor:
+                sortMode === 'score'
+                  ? alpha(theme.palette.primary.main, 0.12)
+                  : 'var(--cv-inset-bg)',
+            }}
+          >
+            {t('proxies.quality.actions.sortScore')}
           </Button>
 
           <Button
@@ -360,6 +466,69 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
           >
             {t('proxies.page.tooltips.delayCheck')}
           </Button>
+        </Box>
+
+        {/* Compact quality filter strip (never switches active proxy) */}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 0.75,
+            width: '100%',
+            pt: 0.5,
+          }}
+        >
+          <Chip
+            size="small"
+            icon={<StarRounded sx={{ fontSize: '14px !important' }} />}
+            label={t('proxies.quality.filters.favorites')}
+            color={onlyFavorites ? 'warning' : 'default'}
+            variant={onlyFavorites ? 'filled' : 'outlined'}
+            onClick={() => setOnlyFavorites((prev) => !prev)}
+          />
+          <Chip
+            size="small"
+            label={t('proxies.quality.filters.residential')}
+            color={onlyResidential ? 'success' : 'default'}
+            variant={onlyResidential ? 'filled' : 'outlined'}
+            onClick={() => setOnlyResidential((prev) => !prev)}
+          />
+          <Chip
+            size="small"
+            label={t('proxies.quality.filters.validScore')}
+            color={onlyValidScore ? 'primary' : 'default'}
+            variant={onlyValidScore ? 'filled' : 'outlined'}
+            onClick={() => setOnlyValidScore((prev) => !prev)}
+          />
+          <Chip
+            size="small"
+            variant="outlined"
+            label={scoreFamily.toUpperCase()}
+            onClick={() =>
+              setScoreFamily((prev) => (prev === 'ipv4' ? 'ipv6' : 'ipv4'))
+            }
+          />
+          <TextField
+            select
+            size="small"
+            value={serviceFilterId}
+            onChange={(e) => setServiceFilterId(e.target.value)}
+            sx={{
+              minWidth: 136,
+              '& .MuiInputBase-input': { py: 0.35, fontSize: '12px' },
+            }}
+            slotProps={{ select: { displayEmpty: true } }}
+          >
+            <MenuItem value="">
+              {t('proxies.quality.filters.allServices')}
+            </MenuItem>
+            {diag.selectedTargetIds.map((id) => (
+              <MenuItem key={id} value={id}>
+                {targetNameMap.get(id) ?? id}
+              </MenuItem>
+            ))}
+          </TextField>
         </Box>
       </Box>
 
@@ -501,7 +670,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
               border: '1px solid var(--cv-border-color)',
             }}
           >
-            {activeMembers.map(({ idx, member }, rowIdx) => {
+            {activeMembers.map(({ idx, member, quality }, rowIdx) => {
               const name = getMemberName(member)
               const { flag, displayName } = extractNodeFlag(name)
               const type = getMemberType(member)
@@ -511,6 +680,24 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                 activeGroup.name,
                 activeGroupDelays,
               )
+              const score = quality.score
+              const scoreLabel = !score
+                ? t('proxies.quality.status.pending')
+                : score.total !== null
+                  ? `${score.total}`
+                  : score.expired
+                    ? t('proxies.quality.status.expired')
+                    : !score.attributable
+                      ? t('proxies.quality.status.unattributed')
+                      : t('proxies.quality.status.unconfirmed')
+              const scoreColor =
+                score?.total !== null && score?.total !== undefined
+                  ? score.total >= 80
+                    ? 'success'
+                    : score.total >= 60
+                      ? 'info'
+                      : 'warning'
+                  : 'default'
 
               return (
                 <Box
@@ -569,6 +756,34 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                         />
                       )}
                     </Box>
+                    {member.kind === 'node' && (
+                      <Tooltip
+                        title={t('proxies.quality.actions.favorite')}
+                        arrow
+                      >
+                        <IconButton
+                          size="small"
+                          aria-label={t('proxies.quality.actions.favorite')}
+                          disabled={quality.ambiguous}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggleMemberFavorite(member)
+                          }}
+                          sx={{
+                            p: 0.25,
+                            color: quality.isFavorite
+                              ? 'warning.main'
+                              : 'text.disabled',
+                          }}
+                        >
+                          {quality.isFavorite ? (
+                            <StarRounded sx={{ fontSize: 16 }} />
+                          ) : (
+                            <StarBorderRounded sx={{ fontSize: 16 }} />
+                          )}
+                        </IconButton>
+                      </Tooltip>
+                    )}
                     {flag && (
                       <Box
                         component="span"
@@ -618,26 +833,81 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                   </Box>
 
                   <Box
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void handleCheckSingleDelay(member)
-                    }}
-                    title={t('proxies.page.tooltips.delayCheck')}
                     sx={{
-                      px: 1,
-                      py: 0.3,
-                      borderRadius: '6px',
-                      fontSize: '12.5px',
-                      fontWeight: 600,
-                      color: formatDelayColor(delay),
-                      fontVariantNumeric: 'tabular-nums',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 0.75,
                       flexShrink: 0,
-                      '&:hover': {
-                        bgcolor: 'var(--cv-hover-bg)',
-                      },
                     }}
                   >
-                    {formatDelayText(delay)}
+                    {score && score.purityScore !== null && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`P ${Math.round(score.purityScore)}`}
+                        sx={{ height: 22, fontSize: '0.68rem' }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setDetailTarget({ member, name })
+                        }}
+                      />
+                    )}
+                    {score && score.functionalTotal > 0 && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`${score.availableCount}/${score.functionalTotal}`}
+                        sx={{ height: 22, fontSize: '0.68rem' }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setDetailTarget({ member, name })
+                        }}
+                      />
+                    )}
+                    {member.kind === 'node' && (
+                      <Chip
+                        size="small"
+                        color={scoreColor}
+                        variant={
+                          score?.total !== null && score ? 'filled' : 'outlined'
+                        }
+                        label={scoreLabel}
+                        sx={{
+                          height: 22,
+                          minWidth: 42,
+                          fontSize: '0.7rem',
+                          fontWeight:
+                            score?.total !== null && score ? 600 : 400,
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setDetailTarget({ member, name })
+                        }}
+                      />
+                    )}
+
+                    <Box
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void handleCheckSingleDelay(member)
+                      }}
+                      title={t('proxies.page.tooltips.delayCheck')}
+                      sx={{
+                        px: 1,
+                        py: 0.3,
+                        borderRadius: '6px',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        color: formatDelayColor(delay),
+                        fontVariantNumeric: 'tabular-nums',
+                        flexShrink: 0,
+                        '&:hover': {
+                          bgcolor: 'var(--cv-hover-bg)',
+                        },
+                      }}
+                    >
+                      {formatDelayText(delay)}
+                    </Box>
                   </Box>
                 </Box>
               )
@@ -645,6 +915,24 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
           </Box>
         </Box>
       </Box>
+
+      {detailTarget && (
+        <NodeQualityDialog
+          open
+          onClose={() => setDetailTarget(null)}
+          nodeName={detailTarget.name}
+          score={lookupMember(detailTarget.member, activeGroup.name).score}
+          snapshot={
+            lookupMember(detailTarget.member, activeGroup.name).snapshot
+          }
+          isFavorite={
+            lookupMember(detailTarget.member, activeGroup.name).isFavorite
+          }
+          onToggleFavorite={() => toggleMemberFavorite(detailTarget.member)}
+          selectedFunctionalTargetIds={diag.selectedTargetIds}
+          targetNameMap={targetNameMap}
+        />
+      )}
     </Box>
   )
 }

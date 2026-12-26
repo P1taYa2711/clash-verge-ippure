@@ -1,6 +1,6 @@
 import { WarningRounded } from '@mui/icons-material'
 import { Box } from '@mui/material'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -17,12 +17,17 @@ import { ModeSegmentedControl } from '@/components/shared/mode-segmented-control
 import { useClashModeController } from '@/hooks/use-clash-mode-controller'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useProfiles } from '@/hooks/use-profiles'
+import { diagnosticController } from '@/services/diagnostic-controller'
 
 const readGroup = (value: string): string =>
   value.startsWith('"') ? JSON.parse(value) : value
 
 const ProxyPage = () => {
   const { t } = useTranslation()
+
+  useEffect(() => {
+    diagnosticController.init().catch(() => {})
+  }, [])
 
   const [isChainMode, setIsChainMode] = useState(() => {
     try {

@@ -4,7 +4,7 @@
 of Clash Verge Rev with IP purity verification and unlock/availability testing),
 distributed from <https://github.com/P1taYa2711/clash-verge-ippure>.
 
-**Last updated:** 2026-12-25
+**Last updated:** 2026-12-26
 
 Clash 3D is a free and open-source graphical client for the
 [mihomo](https://github.com/MetaCubeX/mihomo) proxy core. The project has no
@@ -73,18 +73,36 @@ It contains:
 
 ### 3.2 Local WebView2 storage
 
-The desktop UI stores lightweight local preferences and user-defined unlock
-targets in WebView2 `localStorage` on your device (never synced to any server):
+The desktop UI stores lightweight local preferences and user-defined data in
+WebView2 `localStorage` on your device (never synced to any server):
 
 - `ip-info-auto-refresh` — whether automatic IP purity refresh is enabled.
-- `clash_verge_custom_unlock_targets` — custom website names and URLs added on
-  the Unlock Test page. Custom URLs containing embedded usernames or passwords
-  are rejected before saving or testing.
-- `clash_verge_unlock_results` — latest unlock check statuses and timestamps
-  displayed on the Unlock Test page.
+- `clash_3d_favorite_nodes` — profile-scoped favorite node identifiers and
+  display names. Stored separately from diagnostic history so clearing history
+  never removes your favorites.
+- `clash_verge_custom_unlock_targets` — custom website names, categories, stable
+  IDs, URL versions, and URLs added in the Availability Center. Custom URLs
+  containing embedded usernames or passwords are rejected before saving or
+  testing. Stored separately from diagnostic history.
+- `clash_3d_diagnostic_history_enabled` and `clash_3d_diagnostic_history` —
+  **disabled by default**. Diagnostic observations are kept **in memory only**
+  unless you explicitly opt in from the IP Health Report. When enabled, history
+  retains at most 30 entries for 7 days containing **sanitized summaries only**
+  (masked IP prefixes, deterministic correlatable local node tags using
+  128-bit dual-lane FNV-1a — **not cryptographic anonymization** — service
+  outcomes, exit-proof status/family without echoed exit IPs, and score metadata;
+  never full IP addresses, raw node names, proxy chains, credentials, raw HTTP
+  responses, or token-bearing URLs). When two distinct node keys collide or are
+  ambiguous, history comparison and scoring fail closed. Turning history off or
+  clicking *Clear History* deletes `clash_3d_diagnostic_history` and the legacy
+  `clash_verge_unlock_results` cache without touching favorites or custom
+  targets.
+- `clash_verge_unlock_results` — legacy unlock result cache read for
+  backward compatibility only. Legacy entries lacking identity and evidence
+  metadata are marked *Retest required* and never feed node quality scoring.
 
-IP purity observations themselves are kept **in memory only** for the active
-session and are not persisted as a browsing or exit-IP history on disk.
+Copying the diagnostic report from the UI always outputs a sanitized summary
+with masked IP addresses even when the IP visibility toggle is turned on.
 
 None of your local data leaves your device unless you enable WebDAV backup
 (Section 4.9), export a backup yourself, or attach files to an issue report.
@@ -185,27 +203,43 @@ your configured proxy to `http://cp.cloudflare.com/generate_204` or to the test
 URL you configured. Custom test URLs containing embedded usernames or passwords
 are rejected.
 
-### 4.7 Unlock and availability tests — *user-initiated*
+### 4.7 AI & website availability center — *user-initiated*
 
-The Unlock Test page sends requests through your local proxy port only when you
-start a test (individually or via Test All). Built-in targets are **Gemini**,
-**Antigravity**, **ChatGPT**, **Claude**, **YouTube**, **Telegram**, and
-**Pornhub**, plus any custom HTTP/HTTPS websites you add.
+The Availability Center sends requests through your local proxy port only when
+you start a test (single target, selected targets, retry failed, or Joint
+Check). It never runs automatically during the Home IP card's 5-minute refresh.
+Built-in targets are **Gemini**, **Antigravity**, **ChatGPT**, **Claude**,
+**YouTube**, **Telegram**, **Pornhub**, **GitHub** (`https://api.github.com/zen`),
+and **npm Registry** (`https://registry.npmjs.org/-/ping`), plus any custom
+HTTP/HTTPS websites you add.
 
-- **Strict TLS verification:** Unlock checks enforce standard TLS certificate
-  and hostname verification. Invalid certificates or hostname mismatches fail
-  with a dedicated TLS error rather than being bypassed or misreported as a
-  region restriction.
-- **Custom target restrictions:** Custom target URLs must not contain embedded
-  usernames or passwords and are stored only in local WebView2 storage on your
-  device.
+- **Strict TLS and redirect protections:** Checks enforce standard TLS
+  certificate and hostname verification, cap redirects at 5 hops, block
+  HTTPS-to-HTTP downgrades and non-HTTP(S) schemes, reject embedded URL
+  credentials, and bound response bodies to 512 KiB.
+- **Shared rate limits & cancellation:** Built-in and custom targets share a
+  concurrency limit of 3 requests (15s per target, 60s per batch). HTTP 429
+  `Retry-After` cooldowns are honored, and cancelling or switching nodes aborts
+  in-flight requests and discards late callbacks.
+- **Evidence grading & exit proof:** Generic custom websites record *Web
+  Reachable* rather than *Feature Available* and are excluded from functional
+  node quality scores. Challenge pages, login gates, region-only probes, and
+  transport errors are never reported as available. Connecting through the local
+  loopback proxy port alone does not prove which external IP address family a
+  target saw; only a target-echoed non-loopback IP from the same endpoint marks
+  exit proof confirmed. Unconfirmed services remain visible in the Availability
+  Center but are excluded from address-family composite scores.
 
 ### 4.8 DNS
 
 The generated core configuration uses public DoH resolvers by default
 (`doh.pub`, `dns.alidns.com`), and your proxy configuration may define others.
 Resolvers see the domain names being resolved. You can change or replace them in
-the DNS settings and in your own configuration.
+the DNS settings and in your own configuration. DNS consistency checks inside
+the IP Health Report are **off by default** and run only after you explicitly
+opt in. In the current build, no third-party DNS leak probe domain is queried
+and no extra DNS telemetry or resolver data is sent; the UI records honestly
+that geographic differences alone cannot prove a DNS leak.
 
 ### 4.9 WebDAV backup — *disabled until you configure it*
 
@@ -256,18 +290,21 @@ policies:
   directory.
 - **Stop automatic subscription refresh:** set per-profile update interval to
   disabled/0.
-- **Remove custom test targets and cached unlock results:**
+- **Remove custom test targets, favorites, and cached diagnostic history:**
   - On the **Unlock Test** page, click the delete icon on any custom target to
-    remove it from local storage.
+    remove it from `clash_verge_custom_unlock_targets`.
   - On the **Home** page test card, right-click any custom item to delete it
     from `verge.yaml`.
-  - To clear all WebView2 local storage (including `clash_verge_unlock_results`,
-    `clash_verge_custom_unlock_targets`, and `ip-info-auto-refresh`), delete the
-    WebView2 user data folder inside the application data directory (or delete
-    the entire application data / portable `.config\` directory after closing
-    Clash 3D).
-- **IP purity history:** observations are held in memory only and cleared
-  automatically when you switch exits or close the application.
+  - In the **IP Health Report**, diagnostic history saving (`clash_3d_diagnostic_history_enabled`)
+    is **off by default**. Turning it off or clicking *Clear History* removes
+    `clash_3d_diagnostic_history` and legacy `clash_verge_unlock_results` while
+    preserving `clash_3d_favorite_nodes` and `clash_verge_custom_unlock_targets`.
+  - To clear all WebView2 local storage (`ip-info-auto-refresh`,
+    `clash_3d_favorite_nodes`, `clash_verge_custom_unlock_targets`,
+    `clash_3d_diagnostic_history_enabled`, `clash_3d_diagnostic_history`, and
+    `clash_verge_unlock_results`), delete the WebView2 user data folder inside
+    the application data directory (or delete the entire application data /
+    portable `.config\` directory after closing Clash 3D).
 - **Complete removal:** close Clash 3D, uninstall it (or remove the portable
   folder), and delete the data directory listed in Section 3.1.
 

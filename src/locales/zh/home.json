@@ -164,6 +164,58 @@
           "high": "高风险",
           "unknown": "未知"
         }
+      },
+      "report": {
+        "title": "IP 体检报告",
+        "expiredBadge": "已过期",
+        "refreshIp": "刷新 IP",
+        "cancelCheck": "取消检测",
+        "jointCheck": "联合检测",
+        "copySanitized": "复制脱敏报告",
+        "copiedShort": "已复制",
+        "copied": "脱敏报告已复制到剪贴板",
+        "copyFailed": "复制脱敏报告失败",
+        "familyNotDetected": "未检测到（不推断系统不支持该协议）",
+        "servicesTitle": "服务可用性",
+        "selectTargetsLabel": "计分目标",
+        "servicesCounts": "{{available}} 项可用 · {{restricted}} 项受限 · {{unconfirmed}} 项未确认",
+        "webCounts": "网页可达 {{reachable}}/{{total}}",
+        "retryFailed": "重试失败项 ({{count}})",
+        "viewAllServices": "查看全部",
+        "changesTitle": "最近变化",
+        "saveHistoryOptIn": "保存脱敏历史（最多 30 次 / 7 天）",
+        "clearHistory": "清空历史",
+        "noHistoryUnattributed": "当前出口无法归属到单一节点，暂不进行历史对比。",
+        "noHistoryInsufficient": "该节点暂无足够的可比历史记录，可开启历史记录以追踪变化。",
+        "noHistoryDiff": "最近两次可比记录之间无评分或服务变化。",
+        "dnsTitle": "DNS 一致性",
+        "dnsConsent": "同意检测",
+        "dnsRun": "检测 DNS",
+        "dnsHint": "未检测。DNS 一致性仅在用户主动同意后执行；地区差异本身不足以判定 DNS 泄漏。",
+        "dnsStatus": {
+          "untested": "未检测",
+          "checking": "检测中...",
+          "observed": "已观测",
+          "error": "检测失败"
+        },
+        "targetsDisclosure": "将访问：HTTPS IP 服务（最多 6 次 / 15s）、延迟测试地址（{{url}}）及已选功能服务。检测绝不会自动切换节点、全局模式、系统代理或 TUN。",
+        "progressIp": "IP：{{status}}",
+        "progressDelay": "延迟：{{count}}/{{target}}（{{status}}）",
+        "progressServices": "服务：{{done}}/{{total}}",
+        "retryLatency": "重试延迟",
+        "delayStatus": {
+          "idle": "待测",
+          "running": "补测中",
+          "done": "已就绪",
+          "failed": "失败",
+          "skipped": "已跳过",
+          "cancelled": "已取消"
+        },
+        "exitUnconfirmedTag": "出口未确认",
+        "scoreBreakdown": "延迟 {{l}} · 纯净度 {{p}} · 服务 {{s}}",
+        "scoreMissingLatency": "延迟样本 {{count}}/3",
+        "scoreMissingExit": "服务出口未确认",
+        "qualityScoreLabel": "综合评分"
       }
     },
     "currentProxy": {
