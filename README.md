@@ -1,151 +1,50 @@
-<h1 align="center">
-  <img src="./src-tauri/icons/icon.png" alt="Clash" width="128" />
-  <br>
-  Continuation of <a href="https://github.com/zzzgydi/clash-verge">Clash Verge</a>
-  <br>
-</h1>
+<div align="center">
+  <img src="src-tauri/icons/icon.png" width="96" alt="Clash 3D" />
+  <h1>Clash 3D</h1>
+  <p>面向 Windows 的代理客户端，集成出口 IP 纯净度检测与服务可用性测试。</p>
+  <p><strong>简体中文</strong> · <a href="docs/README_en.md">English</a></p>
+</div>
 
-<h3 align="center">
-A Clash Meta GUI based on <a href="https://github.com/tauri-apps/tauri">Tauri</a>.
-</h3>
+## 从选择节点到验证出口
 
-<p align="center">
-  Languages:
-  <a href="./docs/README_en.md">English</a> ·
-  <a href="./docs/README_es.md">Español</a> ·
-  <a href="./docs/README_fa.md">فارسی</a> ·
-  <a href="./docs/README_ja.md">日本語</a> ·
-  <a href="./docs/README_ko.md">한국어</a> ·
-  <a href="./docs/README_pt.md">Português</a> ·
-  <a href="./docs/README_ru.md">Русский</a> ·
-  <a href="./README.md">简体中文</a>
-</p>
+在「代理」页选好节点后，可以回到首页查看本次请求使用的出口 IP，再到「测试」页检查常用服务能否访问。遇到某个网站走错线路时，打开「连接」查看它命中的规则和实际使用的代理链。
 
-## Preview
+| 功能 | 可以做什么 |
+| --- | --- |
+| IP 信息与纯净度 | 查看出口所在地区、网络类型、自治系统编号（ASN）和风险评分。分别查看可用的 IPv4 与 IPv6 检测结果。 |
+| 服务测试 | 单独或批量测试 ChatGPT、Claude、YouTube、Telegram 等服务，也可以添加自定义网址。 |
+| 订阅与代理 | 导入订阅链接或本地配置，测试节点延迟，在策略组中切换节点。 |
+| 流量与规则 | 切换规则、全局和直连模式，结合连接详情、规则和日志排查访问问题。 |
+| 界面定制 | 调整首页卡片和侧栏顺序，切换浅色或深色主题。 |
 
-| Dark                             | Light                             |
-| -------------------------------- | --------------------------------- |
-| ![预览](./docs/preview_dark.png) | ![预览](./docs/preview_light.png) |
+## 在 Windows 上开始使用
 
-## Install
+登录 GitHub，进入本仓库的 **Actions → Development Test**，选择一次包含 Windows 构建的成功运行，在 **Artifacts** 中下载与设备架构匹配的开发版。
 
-请到发布页面下载对应的安装包：[Release page](https://github.com/clash-verge-rev/clash-verge-rev/releases)<br>
-Go to the [Release page](https://github.com/clash-verge-rev/clash-verge-rev/releases) to download the corresponding installation package<br>
-Supports Windows (x64/x86), Linux (x64/arm64) and macOS 11+ (intel/apple).
-支持 Windows (x64/x86)、Linux (x64/arm64) 和 macOS 11+ (intel/apple)。
+- **安装版** — 运行 `.exe` 安装程序，按提示完成安装。
+- **便携版** — 将 `*_portable.zip` 完整解压到可写目录，保留 `.config/PORTABLE` 标记文件，再启动程序。
 
-#### 我应当怎样选择发行版
+首次使用时，请准备自己的订阅链接或 Mihomo 配置文件。
 
-| 版本        | 特征                                     | 链接                                                                                   |
-| :---------- | :--------------------------------------- | :------------------------------------------------------------------------------------- |
-| Stable      | 正式版，高可靠性，适合日常使用。         | [Release](https://github.com/clash-verge-rev/clash-verge-rev/releases)                 |
-| Alpha(废弃) | 测试发布流程。                           | [Alpha](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/alpha)         |
-| AutoBuild   | 滚动更新版，适合测试反馈，可能存在缺陷。 | [AutoBuild](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/autobuild) |
+1. 打开「订阅」，导入并启用配置。
+2. 打开「代理」，测试延迟并选择节点。
+3. 在首页启用「系统代理」。如果应用不遵循系统代理设置，可先安装系统服务，再启用「TUN 模式」。
+4. 刷新首页的「IP 信息」，然后在「测试」页检查需要使用的服务。
 
-#### 安装说明和常见问题，请到 [文档页](https://clash-verge-rev.github.io/) 查看
+## 如何看懂检测结果
 
-### TG 频道: [@clash_verge_rev](https://t.me/clash_verge_re)
+**为什么首页的出口和某个网站看到的 IP 不同？**
 
----
+规则模式会按照目标域名等条件分流。首页显示的是本次检测请求的出口。要确认某个网站的线路，请在访问时到「连接」页查找对应域名。
 
-## Promotion
+**纯净度越高，服务就一定能用吗？**
 
-### ✈️ [AI云边 -- 全新架构机场 ClaudeBorder](https://cruise.54678999.xyz/#/register?code=58q5UJZc)
+纯净度按 `100 − 风险分` 换算。应用只合并能核实属于同一 IP 的数据，缺少可靠评分时保留未知状态。不同来源的评分标准可能不同。服务测试反映当时的网络可用性，账号权限和地区限制仍可能影响实际使用。
 
-🔥热销中使用本链接注册即送 **3 天免费试用**，每日 **1GB 流量**：👉 [点此注册](https://cruise.54678999.xyz/#/register?code=58q5UJZc)
+**如何只在需要时检测？**
 
-#### AI云边 -- 全新架构机场。
+在首页「IP 信息」卡片中关闭「自动刷新」，需要时手动刷新。检测会向第三方服务发起请求，对方可以看到该次请求的出口 IP。
 
-- 💻 多次**技术迭代后**全新亮相。
-- 🗺 全**高速稳定**正价节点。
-- 🌏 **海外团队**，不跑路
-- 🚀 线路**冗余**设计，**自动化运维**对抗各类封锁
-- 👨‍🦲 团队架构师为**大厂**网络架构师
-- 💰 极致**稳定**，亲民价**价格**
-- 🌐 全面支持**流媒体及各AI访问**
-- 🙋 7*12小时真人客服。解决您的各类问题。
+## 项目与许可
 
-🌐 官网：👉 [https://www.claudeborder.com](https://cruise.54678999.xyz/#/register?code=58q5UJZc)
-
-### 🤖 [GPTKefu —— 与 Crisp 深度整合的 AI 智能客服平台](https://gptkefu.com)
-
-- 🧠 深度理解完整对话上下文 + 图片识别，自动给出专业、精准的回复，告别机械式客服。
-- ♾️ **不限回答数量**，无额度焦虑，区别于其他按条计费的 AI 客服产品。
-- 💬 售前咨询、售后服务、复杂问题解答，全场景轻松覆盖，真实用户案例已验证效果。
-- ⚡ 3 分钟极速接入，零门槛上手，即刻提升客服效率与客户满意度。
-- 🎁 高级套餐免费试用 14 天，先体验后付费：👉 [立即试用](https://gptkefu.com)
-- 📢 智能客服TG 频道：[@crisp_ai](https://t.me/crisp_ai)
-
-### ⚡️ [Anyuse —— 给 AI Agent 一站打通海内外搜索、社媒追踪与多模态 API](https://anyuse.app/?utm_source=clash-verge-rev)
-
-> 翻出去用 AI，网络只是第一步——更烦的是每个海外工具都要单独注册、过风控、绑外币卡、买包月订阅。用一个 Anyuse 账号，把这些外部能力一次接进你的 Agent。
-
-- 📡 **海内外社媒追踪与内容读取**：免养号、免折腾反爬，直接追踪 **X (Twitter)、YouTube、TikTok、Instagram** 及 **小红书、抖音、公众号** 的账号动态、帖子、评论与热点趋势。
-- 🌐 **实时联网搜索与网页抓取**：聚合 **Google、Exa、Tavily、Firecrawl、Jina** 等搜索与网页解析能力（能力目录持续更新），让 AI 随时拿到一手公开信息。
-- 🎨 **主流生图 / 生视频 / 多模态统一调用**：一个入口调用 **GPT Image、Flux、Seedream、Kling、Seedance** 等多模态模型，以及语音合成/转写、文档转换与 OCR，不用到处开会员。
-- 🔌 **原生支持 MCP / CLI / HTTP API**：一条配置直连 **Claude Code、Codex、Cursor、Claude.ai、Cherry Studio、OpenClaw** 等主流客户端，也支持 @anyuse/cli 与标准 API 接入脚本。
-- 💳 **支持支付宝 / 微信充值，按次付费不囤月费**：告别外币卡门槛和一堆闲置订阅，一个余额池用多少扣多少；调用前先报价，支持单次预算与 API Key 消费上限，不怕 Agent 刷爆额度。
-- 🎁 **新用户注册并验证邮箱即送 $1 免费体验额度**，先跑通再充值：👉 [立即体验 Anyuse](https://anyuse.app/?utm_source=clash-verge-rev)
-
----
-
-## Features
-
-- 基于性能强劲的 Rust 和 Tauri 2 框架
-- 内置[Clash.Meta(mihomo)](https://github.com/MetaCubeX/mihomo)内核，并支持切换 `Alpha` 版本内核。
-- 简洁美观的用户界面，支持自定义主题颜色、代理组/托盘图标以及 `CSS Injection`。
-- 配置文件管理和增强（Merge 和 Script），配置文件语法提示。
-- 系统代理和守卫、`TUN(虚拟网卡)` 模式。
-- 可视化节点和规则编辑
-- WebDav 配置备份和同步
-
-### FAQ
-
-Refer to [Doc FAQ Page](https://clash-verge-rev.github.io/faq/windows.html)
-
-### Donation
-
-[捐助Clash Verge Rev的开发](https://github.com/sponsors/clash-verge-rev)
-
-## Development
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for more details.
-
-To run the development server, execute the following commands after all prerequisites for **Tauri** are installed:
-
-```shell
-pnpm i
-pnpm run prebuild
-pnpm dev
-```
-
-`pnpm dev` runs the desktop app in debug mode against the single Service
-channel: an installed service is reused, and an uninstalled one keeps the app
-in Sidecar mode. Debug sessions keep their profiles and settings in the
-isolated `.dev` application data directory.
-
-## Contributions
-
-Issue and PR welcome!
-
-## Acknowledgement
-
-Clash Verge rev was based on or inspired by these projects and so on:
-
-- [zzzgydi/clash-verge](https://github.com/zzzgydi/clash-verge): A Clash GUI based on tauri. Supports Windows, macOS and Linux.
-- [tauri-apps/tauri](https://github.com/tauri-apps/tauri): Build smaller, faster, and more secure desktop applications with a web frontend.
-- [Dreamacro/clash](https://github.com/Dreamacro/clash): A rule-based tunnel in Go.
-- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo): A rule-based tunnel in Go.
-- [Fndroid/clash_for_windows_pkg](https://github.com/Fndroid/clash_for_windows_pkg): A Windows/macOS GUI based on Clash.
-- [vitejs/vite](https://github.com/vitejs/vite): Next generation frontend tooling. It's fast!
-
-## Privacy
-
-Clash Verge Rev 不收集任何用户数据，配置与日志仅保存在本地。详见[隐私政策](./PRIVACY.md)。
-
-Clash Verge Rev does not collect any user data; configuration and logs stay on
-your own device. See the [Privacy Policy](./PRIVACY.md) for details.
-
-## License
-
-GPL-3.0 License. See [License here](./LICENSE) for details.
+Clash 3D 基于 Clash Verge Rev 开发，使用 Mihomo 内核，遵循 [GNU GPL v3](LICENSE)。
