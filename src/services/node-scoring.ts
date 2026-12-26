@@ -188,12 +188,12 @@ export const computeNodeQualityScore = (
       const exitMatchesFamily =
         obs.exitEvidence.status === 'confirmed' &&
         obs.exitEvidence.family === input.family &&
-        (obs.exitEvidence.observedExitIp === null ||
-          familyObservation === null ||
-          areSameIp(
-            obs.exitEvidence.observedExitIp,
-            familyObservation.normalizedIp,
-          ))
+        obs.exitEvidence.observedExitIp !== null &&
+        familyObservation !== null &&
+        areSameIp(
+          obs.exitEvidence.observedExitIp,
+          familyObservation.normalizedIp,
+        )
       if (!exitMatchesFamily) {
         exitUnconfirmedCount += 1
         continue

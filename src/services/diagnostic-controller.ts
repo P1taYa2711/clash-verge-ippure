@@ -181,6 +181,18 @@ const getValidRecentSamples = (
   )
 }
 
+const mergeNodeSamples = (
+  samples: readonly NodeDelaySample[],
+  recordId: string | null,
+  url: string,
+) => {
+  const merged = [
+    ...samples,
+    ...delayManager.nodeSamples(recordId, url),
+  ].filter((s) => s.testUrl === url)
+  return [...new Set(merged)].sort((a, b) => a.time - b.time).slice(-10)
+}
+
 const unconfirmedExitEvidence = (): ServiceExitEvidence => ({
   status: 'unconfirmed',
   family: 'unknown',
@@ -290,6 +302,8 @@ export const createDiagnosticController = (
         ? true
         : navigator.onLine)
 
+  let jointSeq = 0
+  let unsubSamples: (() => void) | null = null
   let activeSeq = 0
   let delaySeq = 0
   let delayAbortController: AbortController | null = null
@@ -406,6 +420,16 @@ export const createDiagnosticController = (
         matchingServices[id] = obs
       }
     }
+    const samples =
+      overrideDelaySamples ??
+      (existing?.identityKey === context.identityKey
+        ? existing.delaySamples
+        : [])
+    const combined = mergeNodeSamples(
+      samples,
+      context.attribution.recordId,
+      state.delayTestUrl,
+    )
     const nextSnapshot: NodeDiagnosticSnapshot = {
       nodeKey,
       nodeName: context.attribution.nodeName ?? nodeKey,
@@ -419,11 +443,7 @@ export const createDiagnosticController = (
       targetSetKey: state.targetSetKey,
       selectedTargetIds: state.selectedTargetIds,
       delayTestUrl: state.delayTestUrl,
-      delaySamples:
-        overrideDelaySamples ??
-        (existing?.identityKey === context.identityKey
-          ? existing.delaySamples
-          : []),
+      delaySamples: combined,
     }
     return { ...state.nodeSnapshots, [nodeKey]: nextSnapshot }
   }
@@ -443,6 +463,9 @@ export const createDiagnosticController = (
       nextIdentity !== null &&
       prevIdentity !== nextIdentity
 
+    const routeChanged =
+      state.context?.attribution.nodeKey !== ipSnap.context?.attribution.nodeKey
+    if (identityChanged || epochChanged) jointSeq++
     if (epochChanged) {
       // Profile, port, runningMode, or coreEpoch changed: invalidate all snapshots and
       // delay sample history while preserving user favorites and custom target definitions.
@@ -482,7 +505,7 @@ export const createDiagnosticController = (
       return
     }
 
-    if (identityChanged) {
+    if (identityChanged || routeChanged) {
       // Same-epoch A -> B switch: invalidate in-flight batch and delay probes, drop late
       // callbacks, and only restore a cached snapshot whose identityKey matches exactly.
       const prevBatchId = state.activeBatchId
@@ -521,6 +544,14 @@ export const createDiagnosticController = (
         ipIsDebouncing: ipSnap.isDebouncing,
         ipError: ipSnap.error ? sanitizeErrorMessage(ipSnap.error) : null,
         ipErrorCode: ipSnap.errorCode,
+        nodeSnapshots:
+          nextIpObservations.length && ipSnap.context
+            ? upsertNodeSnapshot(
+                ipSnap.context,
+                nextIpObservations,
+                restoredSnapshot?.serviceResults ?? {},
+              )
+            : state.nodeSnapshots,
         serviceResults: restoredSnapshot
           ? { ...restoredSnapshot.serviceResults }
           : {},
@@ -569,6 +600,20 @@ export const createDiagnosticController = (
   const ensureIpSubscribed = () => {
     if (!unsubIp && !disposed) {
       unsubIp = ipController.subscribe(syncFromIpController)
+      unsubSamples = delayManager.subscribeSamples((recordId) => {
+        if (
+          !state.context?.attribution.attributable ||
+          state.context.attribution.recordId !== recordId
+        )
+          return
+        updateState({
+          nodeSnapshots: upsertNodeSnapshot(
+            state.context,
+            state.ipObservations,
+            state.serviceResults,
+          ),
+        })
+      })
       syncFromIpController()
     }
   }
@@ -690,7 +735,9 @@ export const createDiagnosticController = (
     const seq = activeSeq
     const requestIdentityKey = state.context.identityKey
     const requestContext = state.context
-    const requestAttribution = state.context.attribution
+    const requestAttribution = state.context.traceView
+      ? null
+      : state.context.attribution
     const batchId = `batch-${seq}-${ts}`
 
     const requests: ServiceTargetRequest[] = runnableTargets.map((target) =>
@@ -926,11 +973,17 @@ export const createDiagnosticController = (
     const testUrl = state.delayTestUrl.trim() || DEFAULT_LATENCY_TEST_URL
 
     const existingSnap = state.nodeSnapshots[nodeKey]
-    const baseSamples =
-      existingSnap && existingSnap.identityKey === requestIdentityKey
-        ? getValidRecentSamples(existingSnap.delaySamples, testUrl, now())
-        : []
-
+    const baseSamples = getValidRecentSamples(
+      mergeNodeSamples(
+        existingSnap?.identityKey === requestIdentityKey
+          ? existingSnap.delaySamples
+          : [],
+        requestContext.attribution.recordId,
+        testUrl,
+      ),
+      testUrl,
+      now(),
+    ).slice(-TARGET_LATENCY_SAMPLES)
     if (baseSamples.length >= TARGET_LATENCY_SAMPLES) {
       updateState({
         jointDelay: {
@@ -1074,6 +1127,7 @@ export const createDiagnosticController = (
   }
 
   const cancelJointCheck = () => {
+    jointSeq++
     const wasDelayRunning = state.jointDelay.status === 'running'
     abortActiveDelay()
     if (wasDelayRunning) {
@@ -1093,13 +1147,27 @@ export const createDiagnosticController = (
     if (disposed || !state.context) return
 
     const ts = now()
-    const requestContext = state.context
+    const round = ++jointSeq
+    const identity = state.context.identityKey
     const ipFresh =
       state.ipObservations.length > 0 &&
       state.ipObservedAtMs !== null &&
       ts - state.ipObservedAtMs <= DIAGNOSTIC_COMPARABLE_WINDOW_MS &&
       !state.ipIsStale
 
+    // Rule and auto routes are only known after the IP request completes.
+    const waitForRoute = !ipFresh && Boolean(state.context.traceView)
+    if (waitForRoute) {
+      const result = await ipController.refresh()
+      if (
+        !result ||
+        disposed ||
+        round !== jointSeq ||
+        state.context?.identityKey !== identity
+      )
+        return
+    }
+    const requestContext = state.context
     const missingOrStaleServiceIds = state.selectedTargetIds.filter((id) => {
       const obs = state.serviceResults[id]
       if (!obs || obs.legacyPendingRetest) return true
@@ -1114,7 +1182,7 @@ export const createDiagnosticController = (
     })
 
     const tasks: Promise<unknown>[] = []
-    if (!ipFresh) {
+    if (!ipFresh && !waitForRoute) {
       tasks.push(ipController.refresh())
     }
     tasks.push(runLatencyTopUp())
@@ -1123,6 +1191,10 @@ export const createDiagnosticController = (
     }
     await Promise.all(tasks)
     if (
+      !disposed &&
+      round === jointSeq &&
+      state.context?.identityKey === requestContext.identityKey &&
+      state.ipObservations.length > 0 &&
       missingOrStaleServiceIds.length === 0 &&
       !ipFresh &&
       state.historyEnabled
@@ -1316,8 +1388,10 @@ export const createDiagnosticController = (
 
   const setDelayTestUrl = (url: string) => {
     const normalized = url.trim() || DEFAULT_LATENCY_TEST_URL
+    delayManager.setDefaultUrl(normalized)
     if (normalized === state.delayTestUrl) return
-    updateState({ delayTestUrl: normalized })
+    abortActiveDelay()
+    updateState({ delayTestUrl: normalized, jointDelay: IDLE_JOINT_DELAY })
   }
 
   const checkDnsConsistencyWithConsent = async (consented: boolean) => {
@@ -1379,6 +1453,7 @@ export const createDiagnosticController = (
       unsubIp()
       unsubIp = null
     }
+    unsubSamples?.()
     listeners.clear()
   }
 

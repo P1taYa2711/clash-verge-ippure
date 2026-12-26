@@ -76,6 +76,7 @@ It contains:
 The desktop UI stores lightweight local preferences and user-defined data in
 WebView2 `localStorage` on your device (never synced to any server):
 
+- `clash_3d_system_titlebar` — the Windows title bar preference.
 - `ip-info-auto-refresh` — whether automatic IP purity refresh is enabled.
 - `clash_3d_favorite_nodes` — profile-scoped favorite node identifiers and
   display names. Stored separately from diagnostic history so clearing history
@@ -164,6 +165,13 @@ disabled. When HTTPS providers are unreachable or do not supply a field, Clash
 3D keeps that field as **Unknown** instead of guessing or falling back to
 plaintext HTTP.
 
+For rule-based and automatic routing, the app can correlate an IP check
+with Mihomo's live connection table. It uses a short-lived random proxy
+username on the local CONNECT request when the loopback proxy has no
+configured authentication. This label is visible to the local core. The
+app does not save the connection table or include it in copied reports.
+If the route cannot be verified, the node remains unconfirmed.
+
 **Enabled third-party HTTPS domains:**
 
 - **Primary IP & purity check:** `https://my.ippure.com/v1/info` (`my.ippure.com`)
@@ -199,7 +207,7 @@ the IP card in Home page settings, or keep the Home page closed.
 ### 4.6 Latency tests — *user-initiated*
 
 Testing a proxy, proxy group, or Home page test card sends a request through
-your configured proxy to `http://cp.cloudflare.com/generate_204` or to the test
+your configured proxy to `https://www.gstatic.com/generate_204` or to the test
 URL you configured. Custom test URLs containing embedded usernames or passwords
 are rejected.
 

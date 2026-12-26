@@ -10,6 +10,7 @@ import { useClashInfo, useRuntimeConfig } from '@/hooks/use-clash'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
 import { getProxyView, getSystemProxy } from '@/services/cmds'
+import { diagnosticController } from '@/services/diagnostic-controller'
 import {
   deriveIpCheckContext,
   ipCheckController,
@@ -189,6 +190,10 @@ export const AppDataProvider = ({
   useEffect(() => {
     ipCheckController.setContext(ipCheckContext, { ready: isIpContextReady })
   }, [ipCheckContext, isIpContextReady])
+
+  useEffect(() => {
+    diagnosticController.setDelayTestUrl(verge?.default_latency_test ?? '')
+  }, [verge?.default_latency_test])
 
   const refreshAll = useCallback(async () => {
     await Promise.all([

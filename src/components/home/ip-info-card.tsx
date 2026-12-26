@@ -321,7 +321,12 @@ export const IpInfoCard = () => {
     }
     if (context.isRuleMode) {
       return {
-        label: t('home.components.ipInfo.context.requestExit'),
+        label: [
+          t('home.components.ipInfo.context.requestExit'),
+          context.attribution.nodeName,
+        ]
+          .filter(Boolean)
+          .join(' · '),
         note: t('home.components.ipInfo.context.ruleModeNote'),
       }
     }

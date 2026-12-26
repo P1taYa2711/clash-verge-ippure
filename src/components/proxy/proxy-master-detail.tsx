@@ -89,7 +89,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
   const [selectedGroupName, setSelectedGroupName] = useState<string>('')
   const [searchText, setSearchText] = useState('')
   const [sortMode, setSortMode] = useState<'default' | 'delay' | 'score'>(
-    'default',
+    'delay',
   )
   const [scoreFamily, setScoreFamily] = useState<'ipv4' | 'ipv6'>('ipv4')
   const [onlyFavorites, setOnlyFavorites] = useState(false)

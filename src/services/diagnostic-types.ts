@@ -238,7 +238,7 @@ export interface SanitizedDiagnosticHistoryEntry {
 export const DIAGNOSTIC_COMPARABLE_WINDOW_MS = 15 * 60 * 1000
 export const DIAGNOSTIC_HISTORY_MAX_ENTRIES = 30
 export const DIAGNOSTIC_HISTORY_TTL_MS = 7 * 24 * 60 * 60 * 1000
-export const DEFAULT_LATENCY_TEST_URL = 'http://cp.cloudflare.com/generate_204'
+export const DEFAULT_LATENCY_TEST_URL = 'https://www.gstatic.com/generate_204'
 
 export const DEFAULT_FUNCTIONAL_TARGET_IDS: readonly string[] = [
   'builtin:gemini',

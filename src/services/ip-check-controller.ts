@@ -19,6 +19,7 @@ import {
   type IpCheckResult,
 } from './api'
 import type { AttributionReason, ExitAttribution } from './diagnostic-types'
+import { resolveProbeRoute } from './ip-route'
 import { buildNodeIdentityMap } from './node-identity'
 
 export const IP_CHECK_DEBOUNCE_MS = 1500
@@ -34,6 +35,7 @@ export interface IpCheckContext extends IpCheckContextSummary {
   runningMode: string | null
   coreEpoch: number
   attribution: ExitAttribution
+  traceView?: ProxyViewV1
 }
 
 interface DeriveIpCheckContextInput {
@@ -415,6 +417,12 @@ export const deriveIpCheckContext = (
     proxyPort,
     runningMode,
     coreEpoch,
+    traceView:
+      hasProxyPort &&
+      (isRuleMode || attribution.reason === 'auto_group') &&
+      !input.rules?.some((rule) => rule.type === 'InUser')
+        ? (input.proxyView ?? undefined)
+        : undefined,
     attribution,
   }
 }
@@ -574,6 +582,7 @@ export const createIpCheckController = (
     const task = fetchIpInfo({
       signal: abortController.signal,
       context: toContextSummary(requestContext),
+      traceRoute: Boolean(baseline?.traceView),
     }).then(
       (result) => {
         // Strict identity + monotonic sequence guard: stale responses never write.
@@ -588,7 +597,30 @@ export const createIpCheckController = (
         }
 
         const nextRefreshAt = schedulePeriodicRefresh(refreshIntervalMs)
+        const base = baseline ?? requestContext
+        const view = base.traceView
+        const routes = result.probeRoutes ?? []
+        const resolved = routes.map((route) =>
+          route && view
+            ? resolveProbeRoute(base.profileUid, view, route)
+            : null,
+        )
+        const attribution = resolved[0]
+        const confirmed =
+          attribution &&
+          routes.length === result.observations.length &&
+          resolved.every((item) => item?.nodeKey === attribution.nodeKey)
+        const context = confirmed
+          ? {
+              ...base,
+              attribution,
+              chain: [...(routes[0]?.chains ?? [])].reverse(),
+              chainUncertain: false,
+              exitLabel: attribution.nodeName,
+            }
+          : base
         updateState({
+          context,
           status: 'success',
           data: result,
           dataIdentityKey: requestContext.identityKey,
@@ -688,6 +720,7 @@ export const createIpCheckController = (
     }
   }
 
+  let baseline: IpCheckContext | null = null
   const setContext = (
     nextContext: IpCheckContext,
     options: { ready?: boolean } = {},
@@ -696,6 +729,7 @@ export const createIpCheckController = (
       return
     }
 
+    baseline = nextContext
     if (state.context === null) {
       updateState({
         context: nextContext,
@@ -711,10 +745,15 @@ export const createIpCheckController = (
     if (state.context.identityKey === nextContext.identityKey) {
       if (
         state.context.profileName !== nextContext.profileName ||
-        state.context.exitLabel !== nextContext.exitLabel ||
+        (!nextContext.traceView &&
+          state.context.exitLabel !== nextContext.exitLabel) ||
         state.context.hasProxyPort !== nextContext.hasProxyPort
       ) {
-        updateState({ context: nextContext })
+        updateState({
+          context: nextContext.traceView
+            ? { ...state.context, profileName: nextContext.profileName }
+            : nextContext,
+        })
       }
       return
     }

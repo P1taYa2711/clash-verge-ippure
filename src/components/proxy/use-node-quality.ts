@@ -95,8 +95,9 @@ export const useNodeQuality = (family: 'ipv4' | 'ipv6' = 'ipv4') => {
       const delaySamples = isCurrentContext
         ? delayManager.getRecentSamples(member, groupName, effectiveUrl)
         : []
-      const mergedSamples =
-        delaySamples.length > 0 ? delaySamples : snapshot.delaySamples
+      const mergedSamples = [
+        ...new Set([...snapshot.delaySamples, ...delaySamples]),
+      ]
       const score = computeNodeQualityScore({
         family,
         attribution: snapshot.attribution,

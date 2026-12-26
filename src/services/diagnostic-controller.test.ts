@@ -1231,3 +1231,50 @@ describe('BCD-01 latency top-up, joint cancel, epoch invalidation, exit proof ma
     )
   })
 })
+
+it('shares list delay samples across groups by record and URL without counting other nodes', async () => {
+  const ctx = makeGlobalContext('US-A', 'rec-a')
+  const fakeIp = createFakeIpController(ctx)
+  const probe = vi.fn(async () => ({ delay: 55 }))
+  const diag = createDiagnosticController({
+    ipController: fakeIp.controller,
+    getUnlockItems: async () => BUILTIN_ITEMS,
+    delayProbe: probe,
+  })
+  await diag.init()
+  const member = makeProxyView('US-A', 'rec-a').records['rec-a']
+  const mock = vi
+    .spyOn(delayManager, 'unifiedDelayCheck')
+    .mockResolvedValue({ delay: 84 })
+  const check = async (group: string, node = member) => {
+    const task = delayManager.checkDelay(
+      {
+        kind: 'node',
+        node,
+        ref: { kind: 'node', name: node.name, recordId: node.recordId },
+      },
+      group,
+      3000,
+    )
+    await vi.advanceTimersByTimeAsync(501)
+    await task
+  }
+  try {
+    await check('first')
+    await check('second')
+    await check('first', { ...member, recordId: 'rec-b' })
+    delayManager.setUrl('different', 'https://example.org/test')
+    await check('different')
+    const snap = diag.getSnapshot().nodeSnapshots[ctx.attribution.nodeKey!]
+    expect(snap.delaySamples).toHaveLength(2)
+    await diag.retryLatencyTopUp()
+    expect(probe).toHaveBeenCalledTimes(1)
+    expect(
+      diag.getSnapshot().nodeSnapshots[ctx.attribution.nodeKey!].delaySamples,
+    ).toHaveLength(3)
+  } finally {
+    diag.dispose()
+    mock.mockRestore()
+    delayManager.clearSampleHistory()
+  }
+})

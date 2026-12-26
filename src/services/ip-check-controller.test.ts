@@ -601,3 +601,32 @@ describe('createIpCheckController A2 switch, stale-write, visibility, and timeou
     controller.dispose()
   })
 })
+
+it('attributes only the measured rule-mode chain and discards it after a missed trace', async () => {
+  const view = makeProxyView('selected')
+  const other = makeProxyView('actual')
+  Object.assign(view.records, other.records)
+  view.groups[0].members.push(...other.groups[0].members)
+  const ctx = deriveIpCheckContext({
+    profileUid: 'p',
+    mode: 'rule',
+    mixedPort: 7897,
+    proxyView: view,
+  })
+  let chains = ['actual', 'Proxy']
+  const controller = createIpCheckController({
+    fetchIpInfo: async () => ({
+      ...makeObservation('192.0.2.1'),
+      probeRoutes: [{ chains, provider: '' }],
+    }),
+  })
+  controller.setContext(ctx)
+  await controller.refresh()
+  expect(controller.getSnapshot().context?.attribution.nodeName).toBe('actual')
+  controller.setContext({ ...ctx })
+  expect(controller.getSnapshot().context?.attribution.nodeName).toBe('actual')
+  chains = ['DIRECT', 'Proxy']
+  await controller.refresh()
+  expect(controller.getSnapshot().context?.attribution.attributable).toBe(false)
+  controller.dispose()
+})

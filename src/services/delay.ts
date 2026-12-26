@@ -16,15 +16,18 @@ import { classifyDelay, DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
 import { isValidUrl } from '@/utils/network'
 import { sanitizeErrorMessage } from '@/utils/sanitize-sensitive'
 
-import type { NodeDelaySample } from './diagnostic-types'
+import {
+  DEFAULT_LATENCY_TEST_URL,
+  type NodeDelaySample,
+} from './diagnostic-types'
 
 export type DelaySnapshot = {
   of: (member: ResolvedProxyMember) => number
 }
 
 const hashKey = (name: string, group: string) => `${group ?? ''}::${name}`
-const sampleKey = (name: string, group: string, testUrl: string) =>
-  `${group ?? ''}::${name}::${testUrl.trim()}`
+const sampleKey = (recordId: string, testUrl: string) =>
+  JSON.stringify([recordId, testUrl.trim()])
 const MAX_SAMPLES_PER_NODE = 10
 
 export interface DelayUpdate {
@@ -38,6 +41,23 @@ const CACHE_TTL = 30 * 60 * 1000
 class DelayManager {
   private cache = new Map<string, DelayUpdate>()
   private sampleHistory = new Map<string, NodeDelaySample[]>()
+  private defaultUrl = DEFAULT_LATENCY_TEST_URL
+  private sampleEpoch = 0
+  private sampleListeners = new Set<(id: string) => void>()
+  setDefaultUrl(url: string) {
+    this.defaultUrl = url.trim() || DEFAULT_LATENCY_TEST_URL
+  }
+  subscribeSamples(listener: (id: string) => void) {
+    this.sampleListeners.add(listener)
+    return () => {
+      this.sampleListeners.delete(listener)
+    }
+  }
+  nodeSamples(recordId: string | null, testUrl: string) {
+    return recordId
+      ? (this.sampleHistory.get(sampleKey(recordId, testUrl)) ?? [])
+      : []
+  }
   private urlMap = new Map<string, string>()
 
   private listenerMap = new Map<string, (update: DelayUpdate) => void>()
@@ -175,7 +195,7 @@ class DelayManager {
     debugLog(
       `[DelayManager] 获取测试URL，组: ${group}, URL: ${url || '未设置'}`,
     )
-    return url || 'http://cp.cloudflare.com/generate_204'
+    return url || this.defaultUrl
   }
 
   setListener(
@@ -256,24 +276,25 @@ class DelayManager {
   }
 
   clearSampleHistory() {
+    this.sampleEpoch += 1
     this.sampleHistory.clear()
   }
 
   private recordSample(
-    name: string,
-    group: string,
+    recordId: string,
     testUrl: string,
     delay: number,
     time: number,
   ) {
     if (delay <= 0 || !Number.isFinite(delay) || delay >= 1e5) return
-    const key = sampleKey(name, group, testUrl)
+    const key = sampleKey(recordId, testUrl)
     const prev = this.sampleHistory.get(key) ?? []
     const next: NodeDelaySample[] = [
       ...prev,
       { delay, time, testUrl: testUrl.trim() },
     ].slice(-MAX_SAMPLES_PER_NODE)
     this.sampleHistory.set(key, next)
+    this.sampleListeners.forEach((notify) => notify(recordId))
   }
 
   /** Returns recent valid samples for the exact delay test URL, merging core history when URL matches. */
@@ -284,15 +305,17 @@ class DelayManager {
   ): NodeDelaySample[] {
     if (member.kind === 'unresolved' || isIdleChain(member)) return []
     const effectiveUrl = (testUrl ?? this.getUrl(group)).trim()
-    const key = sampleKey(member.ref.name, group, effectiveUrl)
-    const recorded = this.sampleHistory.get(key) ?? []
+    const recorded =
+      member.kind === 'node'
+        ? this.nodeSamples(member.node.recordId, effectiveUrl)
+        : []
+    if (recorded.length) return recorded
 
     const details = memberDetails(member)
     const memberTestUrl =
       member.kind === 'node' ? member.node.testUrl?.trim() : undefined
     const canUseCoreHistory =
-      Boolean(details?.history?.length) &&
-      (!memberTestUrl || memberTestUrl === effectiveUrl)
+      Boolean(details?.history?.length) && memberTestUrl === effectiveUrl
     const coreSamples: NodeDelaySample[] = canUseCoreHistory
       ? (details?.history ?? [])
           .filter((item) => item.delay > 0 && Number.isFinite(item.delay))
@@ -373,6 +396,7 @@ class DelayManager {
     const startTime = Date.now()
 
     try {
+      const epoch = this.sampleEpoch
       const url = this.getUrl(group)
       debugLog(`[DelayManager] 调用API测试延迟，代理: ${name}, URL: ${url}`)
 
@@ -401,7 +425,12 @@ class DelayManager {
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 
       const update = this.setDelay(name, group, delay, { elapsed })
-      this.recordSample(name, group, url, delay, update.updatedAt)
+      if (
+        member.kind === 'node' &&
+        epoch === this.sampleEpoch &&
+        classifyDelay(delay, timeout) !== 'timeout'
+      )
+        this.recordSample(member.node.recordId, url, delay, update.updatedAt)
       return update
     } catch (error) {
       await new Promise((resolve) => setTimeout(resolve, 500))

@@ -1,5 +1,6 @@
 import {
   ContentCopyRounded,
+  ExpandMoreRounded,
   DnsOutlined,
   HistoryRounded,
   OpenInNewRounded,
@@ -38,7 +39,6 @@ import type {
   IpPurityMismatch,
   IpRegistrationStatus,
 } from '@/services/api'
-import delayManager from '@/services/delay'
 import { diagnosticController } from '@/services/diagnostic-controller'
 import {
   formatSanitizedDiagnosticReport,
@@ -186,6 +186,7 @@ export const IpHealthReportDialog = ({
 }: IpHealthReportDialogProps) => {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const [expandedFor, setExpandedFor] = useState<string | null>(null)
   const [dnsConsent, setDnsConsent] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -211,6 +212,12 @@ export const IpHealthReportDialog = ({
   const activeContext = diag.context
   const observations = snapshot ? snapshot.ipObservations : diag.ipObservations
   const observedAtMs = snapshot ? snapshot.observedAtMs : diag.ipObservedAtMs
+  const ipv6Missing = !observations.some((obs) => obs.family === 'ipv6')
+  const reportKey =
+    String(observedAtMs) +
+    '-' +
+    (snapshot?.nodeKey ?? activeContext?.identityKey ?? '')
+  const showV6 = !ipv6Missing || expandedFor === reportKey
   const serviceResults = snapshot
     ? snapshot.serviceResults
     : diag.serviceResults
@@ -226,7 +233,9 @@ export const IpHealthReportDialog = ({
     currentNow - observedAtMs > DIAGNOSTIC_COMPARABLE_WINDOW_MS
   const isRunning =
     !isReadOnlySnapshot &&
-    (diag.loadingTargetIds.length > 0 || diag.jointDelay.status === 'running')
+    (diag.ipIsLoading ||
+      diag.loadingTargetIds.length > 0 ||
+      diag.jointDelay.status === 'running')
 
   const unknownLabel = t('home.components.ipInfo.labels.unknown')
 
@@ -288,40 +297,11 @@ export const IpHealthReportDialog = ({
         : null
     const snap =
       snapshot ?? (activeNodeKey ? diag.nodeSnapshots[activeNodeKey] : null)
-    const delayTestUrl = snap?.delayTestUrl ?? diag.delayTestUrl
-    const liveSamples =
-      !snapshot &&
-      snap &&
-      diag.context?.identityKey === snap.identityKey &&
-      attribution?.nodeName
-        ? delayManager.getRecentSamples(
-            {
-              kind: 'node',
-              ref: {
-                kind: 'node',
-                name: attribution.nodeName,
-                recordId: attribution.recordId ?? '',
-              },
-              node: {
-                recordId: attribution.recordId ?? '',
-                name: attribution.nodeName,
-                type: attribution.nodeType ?? '',
-                history: [],
-                source: {
-                  kind: attribution.providerName ? 'provider' : 'core',
-                  proxyName: attribution.apiName ?? attribution.nodeName,
-                  ...(attribution.providerName
-                    ? { providerName: attribution.providerName }
-                    : {}),
-                },
-              } as never,
-            },
-            'GLOBAL',
-            delayTestUrl,
-          )
-        : []
+    const delayTestUrl = snapshot?.delayTestUrl ?? diag.delayTestUrl
     const samples =
-      snap && snap.delaySamples.length > 0 ? snap.delaySamples : liveSamples
+      snapshot || snap?.identityKey === diag.context?.identityKey
+        ? (snap?.delaySamples ?? [])
+        : []
 
     return {
       ipv4: computeNodeQualityScore({
@@ -357,6 +337,13 @@ export const IpHealthReportDialog = ({
     snapshot,
   ])
 
+  const sampleCount = familyScores.ipv4.delaySampleCount
+  const delayStatus =
+    sampleCount >= 3
+      ? 'done'
+      : diag.jointDelay.status === 'done'
+        ? 'idle'
+        : diag.jointDelay.status
   const handleCopySanitized = useCallback(async () => {
     const nodeTag =
       attribution?.attributable && attribution.nodeKey
@@ -745,9 +732,9 @@ export const IpHealthReportDialog = ({
               variant="outlined"
               label={
                 attribution?.attributable && attribution.nodeName
-                  ? t('home.components.ipInfo.context.globalExit', {
-                      node: attribution.nodeName,
-                    })
+                  ? t('home.components.ipInfo.context.requestExit') +
+                    ' · ' +
+                    attribution.nodeName
                   : t('home.components.ipInfo.context.requestExit')
               }
             />
@@ -858,7 +845,7 @@ export const IpHealthReportDialog = ({
               size="small"
               variant="outlined"
               color={
-                diag.jointDelay.status === 'done'
+                delayStatus === 'done'
                   ? 'success'
                   : diag.jointDelay.status === 'failed'
                     ? 'warning'
@@ -867,10 +854,10 @@ export const IpHealthReportDialog = ({
                       : 'default'
               }
               label={t('home.components.ipInfo.report.progressDelay', {
-                count: diag.jointDelay.validSamples,
+                count: sampleCount,
                 target: diag.jointDelay.targetSamples,
                 status: t(
-                  `home.components.ipInfo.report.delayStatus.${diag.jointDelay.status}`,
+                  `home.components.ipInfo.report.delayStatus.${delayStatus}`,
                 ),
               })}
               sx={{ height: 22, fontSize: '0.68rem' }}
@@ -922,15 +909,34 @@ export const IpHealthReportDialog = ({
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+            gridTemplateColumns: {
+              xs: '1fr',
+              sm: showV6 ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,1fr)',
+            },
             gap: 1.25,
           }}
         >
           {renderFamilyPanel('ipv4')}
-          {renderFamilyPanel('ipv6')}
+          {showV6 && renderFamilyPanel('ipv6')}
         </Box>
 
         <Divider />
+
+        {ipv6Missing && (
+          <Button
+            size="small"
+            aria-expanded={showV6}
+            onClick={() => setExpandedFor(showV6 ? null : reportKey)}
+            sx={{ alignSelf: 'flex-start', textTransform: 'none' }}
+            startIcon={
+              <ExpandMoreRounded
+                sx={{ transform: showV6 ? 'rotate(180deg)' : 'none' }}
+              />
+            }
+          >
+            IPv6 · {t('home.components.ipInfo.report.familyNotDetected')}
+          </Button>
+        )}
 
         {/* Service summary section */}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>

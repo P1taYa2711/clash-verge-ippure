@@ -721,7 +721,7 @@ export const CurrentProxyCard = () => {
 
   const [sortType, setSortType] = useState<ProxySortType>(() => {
     const savedSortType = localStorage.getItem(STORAGE_KEY_SORT_TYPE)
-    return savedSortType ? (Number(savedSortType) as ProxySortType) : 0
+    return savedSortType ? (Number(savedSortType) as ProxySortType) : 1
   })
 
   const [pickedGroupName, setPickedGroupName] = useState('')

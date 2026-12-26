@@ -38,6 +38,7 @@ import {
   readProfileFile,
   saveProfileFile,
 } from '@/services/cmds'
+import { DEFAULT_LATENCY_TEST_URL } from '@/services/diagnostic-types'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import { useThemeMode } from '@/services/states'
@@ -691,7 +692,7 @@ export const GroupsEditorViewer = (props: Props) => {
                       />
                       <TextField
                         autoComplete="new-password"
-                        placeholder="http://cp.cloudflare.com/generate_204"
+                        placeholder={DEFAULT_LATENCY_TEST_URL}
                         size="small"
                         sx={{ width: 'calc(100% - 150px)' }}
                         {...field}

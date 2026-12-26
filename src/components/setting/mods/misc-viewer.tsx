@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { BaseDialog, DialogRef, Switch, TooltipIcon } from '@/components/base'
 import { useUpdate } from '@/hooks/use-update'
 import { useVerge } from '@/hooks/use-verge'
+import { DEFAULT_LATENCY_TEST_URL } from '@/services/diagnostic-types'
 import { showNotice } from '@/services/notice-service'
 
 import { useSettingDialog } from '../settings-search-context'
@@ -44,7 +45,8 @@ const buildInitialValues = (verge?: IVergeConfig | null) => ({
   enableAutoDelayDetection: verge?.enable_auto_delay_detection ?? false,
   autoDelayDetectionIntervalMinutes:
     verge?.auto_delay_detection_interval_minutes ?? 5,
-  defaultLatencyTest: verge?.default_latency_test || '',
+  defaultLatencyTest:
+    verge?.default_latency_test?.trim() || DEFAULT_LATENCY_TEST_URL,
   autoLogClean: verge?.auto_log_clean || 0,
   defaultLatencyTimeout: verge?.default_latency_timeout || 10000,
 })
@@ -463,7 +465,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             spellCheck="false"
             sx={{ width: 250, marginLeft: 'auto' }}
             value={values.defaultLatencyTest}
-            placeholder="http://cp.cloudflare.com/generate_204"
+            placeholder={DEFAULT_LATENCY_TEST_URL}
             onChange={(e) =>
               setValues((v) => ({ ...v, defaultLatencyTest: e.target.value }))
             }

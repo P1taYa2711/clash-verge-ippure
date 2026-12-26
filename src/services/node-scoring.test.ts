@@ -253,7 +253,7 @@ describe('computeNodeQualityScore (D-01)', () => {
       ...otherProviderBaseline,
       scoreProvider: SAMPLE_SUCCESS_84.ipObservations[0].purity.score.provider,
       scoreScale: SAMPLE_SUCCESS_84.ipObservations[0].purity.score.scale,
-      delayTestUrl: 'https://www.gstatic.com/generate_204',
+      delayTestUrl: 'https://different.example/generate_204',
     }
 
     for (const baseline of [
