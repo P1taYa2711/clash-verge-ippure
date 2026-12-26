@@ -295,6 +295,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
           gap: 1.5,
           px: 2,
           py: 1.25,
+          boxShadow: 'var(--cv-elevation)',
           borderRadius: '14px',
           bgcolor: 'var(--cv-card-bg)',
           border: '1px solid var(--cv-border-color)',
@@ -566,6 +567,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
             sx={{
               flex: 1,
               overflowY: 'auto',
+              boxShadow: 'var(--cv-elevation)',
               borderRadius: '14px',
               bgcolor: 'var(--cv-card-bg)',
               border: '1px solid var(--cv-border-color)',
@@ -585,6 +587,9 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: 1,
+                    boxShadow: isSelected
+                      ? 'inset 3px 0 var(--cv-accent)'
+                      : undefined,
                     bgcolor: isSelected
                       ? 'var(--cv-pill-active-bg)'
                       : 'transparent',
@@ -665,6 +670,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
             sx={{
               flex: 1,
               overflowY: 'auto',
+              boxShadow: 'var(--cv-elevation)',
               borderRadius: '14px',
               bgcolor: 'var(--cv-card-bg)',
               border: '1px solid var(--cv-border-color)',
@@ -711,6 +717,9 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: 1.5,
+                    boxShadow: isSelected
+                      ? 'inset 3px 0 var(--cv-accent)'
+                      : undefined,
                     bgcolor: isSelected
                       ? 'var(--cv-pill-active-bg)'
                       : 'transparent',

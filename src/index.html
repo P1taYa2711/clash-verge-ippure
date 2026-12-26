@@ -9,16 +9,23 @@
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Clash 3D</title>
+    <script>
+      try {
+        if (localStorage.getItem('cv_visual_effects') === 'off') {
+          document.documentElement.setAttribute('data-cv-static', '')
+        }
+      } catch {}
+    </script>
     <style>
       :root {
-        --bg-color: #f5f5f5;
+        --bg-color: #f3f6f9;
         --text-color: #333;
         color-scheme: light;
       }
 
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg-color: #2e303d;
+          --bg-color: #14171e;
           --text-color: #ffffff;
           color-scheme: dark;
         }
@@ -42,7 +49,47 @@
         inset: 0;
         background: var(--bg-color);
         z-index: 9999;
-        transition: opacity 0.2s ease-out;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 18px;
+        font: 600 19px 'Segoe UI', sans-serif;
+        letter-spacing: -0.4px;
+      }
+
+      .boot-mark {
+        display: grid;
+        place-items: center;
+      }
+      .boot-mark > * { grid-area: 1 / 1; }
+      .boot-mark svg { visibility: hidden; }
+      .boot-mark img {
+        border-radius: 21%;
+        box-shadow: 0 8px 26px #0a203022, 0 1px 3px #0a203013;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        :root:not([data-cv-static]) #initial-loading-overlay {
+          transition: opacity 200ms ease-out;
+        }
+        :root:not([data-cv-static]) .boot-mark svg {
+          animation: melt 440ms both;
+        }
+        :root:not([data-cv-static]) .boot-mark circle {
+          animation: converge 400ms cubic-bezier(.4,0,.25,1) both;
+        }
+        :root:not([data-cv-static]) .boot-mark img {
+          animation: emerge 360ms 220ms cubic-bezier(.18,.84,.32,1.28) backwards;
+        }
+      }
+      @keyframes converge {
+        from { transform: translateX(var(--offset)); }
+      }
+      @keyframes melt {
+        0%, 74% { visibility: visible; opacity: 1; }
+        100% { visibility: hidden; opacity: 0; }
+      }
+      @keyframes emerge {
+        from { opacity: 0; transform: scale(.48); }
       }
 
       #initial-loading-overlay[data-hidden='true'] {
@@ -52,7 +99,25 @@
     </style>
   </head>
   <body>
-    <div id="initial-loading-overlay"></div>
+    <div id="initial-loading-overlay" aria-hidden="true">
+      <div class="boot-mark">
+        <svg width="168" height="76" viewBox="0 0 168 76">
+          <defs>
+            <filter id="join" x="0" y="0" width="168" height="76" filterUnits="userSpaceOnUse">
+              <feGaussianBlur stdDeviation="4" />
+              <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" />
+            </filter>
+          </defs>
+          <g filter="url(#join)">
+            <circle cx="84" cy="38" r="13" fill="#32c794" style="--offset:-55px" />
+            <circle cx="84" cy="38" r="13" fill="#5486ff" style="--offset:55px" />
+            <circle cx="84" cy="38" r="22" fill="#29b6be" style="--offset:0px" />
+          </g>
+        </svg>
+        <img width="68" height="68" src="./assets/image/icon_light.svg" alt="" />
+      </div>
+      Clash 3D
+    </div>
     <div id="root"></div>
     <script type="module" src="./main.tsx"></script>
   </body>

@@ -535,8 +535,9 @@ export const IpHealthReportDialog = ({
     return (
       <Box
         key={family}
+        className="cv-family cv-tabular"
         sx={{
-          p: 1.5,
+          p: 2,
           borderRadius: '12px',
           border: '1px solid var(--cv-border-color)',
           bgcolor: 'var(--cv-inset-bg)',
@@ -553,7 +554,9 @@ export const IpHealthReportDialog = ({
             justifyContent: 'space-between',
             flexWrap: 'wrap',
             gap: 0.75,
-            mb: 0.25,
+            mb: 0.5,
+            pb: 1,
+            borderBottom: '1px solid var(--divider-color)',
           }}
         >
           <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
@@ -930,6 +933,7 @@ export const IpHealthReportDialog = ({
             sx={{ alignSelf: 'flex-start', textTransform: 'none' }}
             startIcon={
               <ExpandMoreRounded
+                className="cv-chevron"
                 sx={{ transform: showV6 ? 'rotate(180deg)' : 'none' }}
               />
             }

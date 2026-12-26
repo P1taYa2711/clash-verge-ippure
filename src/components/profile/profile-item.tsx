@@ -648,6 +648,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
   return (
     <Box ref={setElement} sx={{ position: 'relative', borderRadius: '8px' }}>
       <ProfileBox
+        className={selected ? 'cv-glint cv-active-profile' : undefined}
         aria-selected={selected}
         onClick={(e) => {
           if (activating) {
@@ -674,17 +675,10 @@ const ProfileItemBase = (props: ProfileItemProps) => {
               inset: 0,
               borderRadius: 'inherit',
               zIndex: 10,
-              backdropFilter: 'blur(2px)',
               backgroundColor: 'rgba(0, 0, 0, 0.1)',
             }}
           >
-            <CircularProgress
-              color="inherit"
-              size={20}
-              sx={{
-                animation: 'pulse 1.5s ease-in-out infinite',
-              }}
-            />
+            <CircularProgress color="inherit" size={20} />
           </Box>
         )}
         <Box sx={{ position: 'relative' }}>

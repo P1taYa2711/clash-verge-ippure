@@ -630,13 +630,18 @@ const UnlockPage = () => {
               return (
                 <Grid size={1} key={target.id}>
                   <Card
+                    className={
+                      isItemLoading
+                        ? 'cv-surface cv-glint cv-testing'
+                        : 'cv-surface'
+                    }
                     ref={(el) => {
                       cardMapRef.current[target.id] = el
                     }}
                     variant="outlined"
                     sx={{
                       height: '100%',
-                      borderRadius: 2,
+                      borderRadius: '14px',
                       borderLeft: `4px solid ${getStatusBorderColor(outcome)}`,
                       outline: isFocused
                         ? `2px solid ${theme.palette.primary.main}`

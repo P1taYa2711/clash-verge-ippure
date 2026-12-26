@@ -244,6 +244,7 @@
       "layout": {
         "title": "Layout Setting",
         "fields": {
+          "visualEffects": "Visual effects (respects reduced motion)",
           "preferSystemTitlebar": "Prefer System Titlebar",
           "trafficGraph": "Traffic Graph",
           "memoryUsage": "Core Usage",

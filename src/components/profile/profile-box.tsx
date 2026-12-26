@@ -1,57 +1,24 @@
-import { alpha, Box, styled } from '@mui/material'
+import { Box, styled } from '@mui/material'
 
 export const ProfileBox = styled(Box)(
-  ({ theme, 'aria-selected': selected }) => {
-    const { mode, primary, text } = theme.palette
-    const key = `${mode}-${!!selected}`
-
-    const backgroundColor = mode === 'light' ? '#ffffff' : '#282A36'
-
-    const color = {
-      'light-true': text.secondary,
-      'light-false': text.secondary,
-      'dark-true': alpha(text.secondary, 0.65),
-      'dark-false': alpha(text.secondary, 0.65),
-    }[key]!
-
-    const h2color = {
-      'light-true': primary.main,
-      'light-false': text.primary,
-      'dark-true': primary.main,
-      'dark-false': text.primary,
-    }[key]!
-
-    const borderSelect = {
-      'light-true': {
-        borderLeft: `3px solid ${primary.main}`,
-        width: `calc(100% + 3px)`,
-        marginLeft: `-3px`,
-      },
-      'light-false': {
-        width: '100%',
-      },
-      'dark-true': {
-        borderLeft: `3px solid ${primary.main}`,
-        width: `calc(100% + 3px)`,
-        marginLeft: `-3px`,
-      },
-      'dark-false': {
-        width: '100%',
-      },
-    }[key]
-
-    return {
-      position: 'relative',
-      display: 'block',
-      cursor: 'pointer',
-      textAlign: 'left',
-      padding: '8px 16px',
-      boxSizing: 'border-box',
-      backgroundColor,
-      ...borderSelect,
-      borderRadius: '8px',
-      color,
-      '& h2': { color: h2color },
-    }
-  },
+  ({ theme, 'aria-selected': selected }) => ({
+    position: 'relative',
+    display: 'block',
+    cursor: 'pointer',
+    textAlign: 'left',
+    padding: '10px 16px',
+    boxSizing: 'border-box',
+    width: '100%',
+    backgroundColor: 'var(--cv-card-bg)',
+    border: '1px solid var(--cv-border-color)',
+    boxShadow: selected
+      ? 'inset 3px 0 var(--cv-accent), var(--cv-elevation)'
+      : 'var(--cv-elevation)',
+    borderRadius: '12px',
+    color: theme.palette.text.secondary,
+    '& h2': {
+      color: selected ? 'var(--cv-accent)' : theme.palette.text.primary,
+    },
+    '&:hover': { borderColor: 'var(--cv-border-strong)' },
+  }),
 )

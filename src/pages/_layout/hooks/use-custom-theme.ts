@@ -4,12 +4,13 @@ import {
   WebviewWindow,
 } from '@tauri-apps/api/webviewWindow'
 import { Theme as TauriOsTheme } from '@tauri-apps/api/window'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 
 import { useVerge } from '@/hooks/use-verge'
 import { defaultDarkTheme, defaultTheme } from '@/pages/_theme'
 import { useSetThemeMode, useThemeMode } from '@/services/states'
 import getSystem from '@/utils/get-system'
+import { mirrorTheme } from '@/utils/motion'
 
 const CSS_INJECTION_SCOPE_ROOT = '[data-css-injection-root]'
 const CSS_INJECTION_SCOPE_LIMIT =
@@ -75,26 +76,62 @@ export const useCustomTheme = () => {
   const userBackgroundImage = theme_setting?.background_image || ''
   const hasUserBackground = !!userBackgroundImage
 
-  useEffect(() => {
-    if (theme_mode === 'light' || theme_mode === 'dark') {
-      setMode(theme_mode)
-    }
-  }, [theme_mode, setMode])
+  // Release the WebView snapshot only after React commits the new palette.
+  const renderedModeRef = useRef(mode)
+  const finishRef = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    renderedModeRef.current = mode
+    finishRef.current?.()
+    finishRef.current = null
+  }, [mode])
 
   useEffect(() => {
-    if (theme_mode !== 'system') {
-      return
-    }
-
     let isMounted = true
+    let cancel: (() => void) | undefined
+    let revision = 0
+    const interrupt = () => {
+      cancel?.()
+      cancel = undefined
+      finishRef.current?.()
+      finishRef.current = null
+    }
+    const update = (next: typeof mode) => {
+      if (!isMounted) return
+      const request = ++revision
+      interrupt()
+      if (renderedModeRef.current === next) {
+        setMode(next)
+        return
+      }
+      cancel = mirrorTheme(
+        () =>
+          new Promise<void>((resolve) => {
+            if (!isMounted || revision !== request) {
+              resolve()
+              return
+            }
+            finishRef.current = resolve
+            setMode(next)
+          }),
+      )
+    }
+    const stop = () => {
+      isMounted = false
+      interrupt()
+    }
+
+    if (theme_mode !== 'system') {
+      if (theme_mode === 'light' || theme_mode === 'dark') update(theme_mode)
+      return stop
+    }
 
     const timerId = setTimeout(() => {
       if (!isMounted) return
       appWindow
         .theme()
         .then((systemTheme) => {
-          if (isMounted && systemTheme) {
-            setMode(systemTheme)
+          if (!revision && systemTheme) {
+            update(systemTheme)
           }
         })
         .catch((err) => {
@@ -103,13 +140,11 @@ export const useCustomTheme = () => {
     }, 0)
 
     const unlistenPromise = appWindow.onThemeChanged(({ payload }) => {
-      if (isMounted) {
-        setMode(payload)
-      }
+      update(payload)
     })
 
     return () => {
-      isMounted = false
+      stop()
       clearTimeout(timerId)
       unlistenPromise
         .then((unlistenFn) => {
@@ -305,25 +340,45 @@ export const useCustomTheme = () => {
     const rootEle = document.documentElement
     if (rootEle) {
       const isLight = mode === 'light'
-      const backgroundColor = isLight ? '#F5F5F7' : '#161618'
-      const selectColor = isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.09)'
-      const scrollColor = isLight ? 'rgba(0, 0, 0, 0.22)' : 'rgba(255, 255, 255, 0.22)'
+      const backgroundColor = dt.background_color
+      const selectColor = isLight
+        ? 'rgba(0, 0, 0, 0.06)'
+        : 'rgba(255, 255, 255, 0.09)'
+      const scrollColor = isLight
+        ? 'rgba(0, 0, 0, 0.22)'
+        : 'rgba(255, 255, 255, 0.22)'
       const dividerColor = isLight
         ? 'rgba(0, 0, 0, 0.07)'
         : 'rgba(255, 255, 255, 0.08)'
+      rootEle.style.setProperty(
+        '--cv-accent',
+        isLight
+          ? muiTheme.palette.primary.dark
+          : muiTheme.palette.primary.light,
+      )
+      rootEle.style.setProperty(
+        '--cv-shadow',
+        isLight ? 'rgba(24, 46, 74, .07)' : 'rgba(0, 0, 0, .20)',
+      )
       rootEle.style.setProperty('--divider-color', dividerColor)
       rootEle.style.setProperty('--background-color', backgroundColor)
       rootEle.style.setProperty('--cv-canvas-bg', backgroundColor)
-      rootEle.style.setProperty('--cv-sidebar-bg', isLight ? '#F9F9FB' : '#1C1C1F')
-      rootEle.style.setProperty('--cv-card-bg', isLight ? '#FFFFFF' : '#222226')
-      rootEle.style.setProperty('--cv-inset-bg', isLight ? '#F2F2F7' : '#2B2B30')
+      rootEle.style.setProperty(
+        '--cv-sidebar-bg',
+        isLight ? '#FAFCFE' : '#191D25',
+      )
+      rootEle.style.setProperty('--cv-card-bg', isLight ? '#FFFFFF' : '#202530')
+      rootEle.style.setProperty(
+        '--cv-inset-bg',
+        isLight ? '#F0F4F8' : '#2A303B',
+      )
       rootEle.style.setProperty(
         '--cv-hover-bg',
         isLight ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.06)',
       )
       rootEle.style.setProperty(
         '--cv-border-color',
-        isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.09)',
+        isLight ? 'rgba(39, 70, 99, 0.10)' : 'rgba(183, 202, 237, 0.12)',
       )
       rootEle.style.setProperty(
         '--cv-border-strong',
@@ -335,11 +390,11 @@ export const useCustomTheme = () => {
       )
       rootEle.style.setProperty(
         '--cv-segment-active-bg',
-        isLight ? '#FFFFFF' : '#3A3A40',
+        isLight ? '#FFFFFF' : '#3A4353',
       )
       rootEle.style.setProperty(
         '--cv-pill-active-bg',
-        isLight ? 'rgba(52, 199, 89, 0.14)' : 'rgba(37, 99, 235, 0.22)',
+        alpha(muiTheme.palette.primary.main, isLight ? 0.11 : 0.21),
       )
       rootEle.style.setProperty('--selection-color', selectColor)
       rootEle.style.setProperty('--scroller-color', scrollColor)
@@ -352,10 +407,7 @@ export const useCustomTheme = () => {
         '--window-border-color',
         isLight ? 'rgba(0, 0, 0, 0.09)' : 'rgba(255, 255, 255, 0.09)',
       )
-      rootEle.style.setProperty(
-        '--scrollbar-bg',
-        'transparent',
-      )
+      rootEle.style.setProperty('--scrollbar-bg', 'transparent')
       rootEle.style.setProperty(
         '--scrollbar-thumb',
         isLight ? 'rgba(0, 0, 0, 0.2)' : 'rgba(255, 255, 255, 0.18)',
@@ -437,8 +489,9 @@ export const useCustomTheme = () => {
           font-variant-numeric: tabular-nums;
         }
 
-        * {
-          outline: none !important;
+        :is(button, a, [role="button"], [role="tab"]):focus-visible {
+          outline: 2px solid var(--primary-main);
+          outline-offset: 2px;
         }
       `
 

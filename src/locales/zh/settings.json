@@ -244,6 +244,7 @@
       "layout": {
         "title": "界面设置",
         "fields": {
+          "visualEffects": "界面动效（遵循系统减少动态效果设置）",
           "preferSystemTitlebar": "优先使用系统标题栏",
           "trafficGraph": "流量图显",
           "memoryUsage": "内核占用",

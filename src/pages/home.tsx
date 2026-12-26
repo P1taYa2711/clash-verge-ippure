@@ -242,7 +242,7 @@ const HomePage = () => {
       if (!homeCards[cardKey]) return null
 
       return (
-        <Grid size={size} key={cardKey}>
+        <Grid className="cv-layer" size={size} key={cardKey}>
           {component}
         </Grid>
       )

@@ -19,6 +19,7 @@ import {
   showNotice,
 } from '@/services/notice-service'
 import type { TranslationKey } from '@/types/generated/i18n-keys'
+import { dissolve } from '@/utils/motion'
 import { openExternalUrl } from '@/utils/open-external-url'
 import { sanitizeSensitiveText } from '@/utils/sanitize-sensitive'
 
@@ -328,6 +329,7 @@ export const NoticeManager: React.FC<NoticeManagerProps> = ({ position }) => {
         <Snackbar
           key={notice.id}
           open={true}
+          transitionDuration={0}
           anchorOrigin={anchorOrigin}
           sx={{
             position: 'relative',
@@ -340,9 +342,17 @@ export const NoticeManager: React.FC<NoticeManagerProps> = ({ position }) => {
           }}
         >
           <Alert
+            className="cv-island"
             severity={notice.type}
             variant="filled"
-            sx={{ width: '100%' }}
+            sx={{
+              width: '100%',
+              borderRadius: '18px',
+              alignItems: 'center',
+              boxShadow: '0 8px 28px rgba(12,22,39,.18)',
+              '& .MuiAlert-message': { overflowWrap: 'anywhere' },
+              '& .MuiAlert-action': { pt: 0, alignSelf: 'center' },
+            }}
             onContextMenu={(event) => {
               event.preventDefault()
               event.stopPropagation()
@@ -357,7 +367,11 @@ export const NoticeManager: React.FC<NoticeManagerProps> = ({ position }) => {
                 <IconButton
                   size="small"
                   color="inherit"
-                  onClick={() => handleClose(notice.id)}
+                  aria-label={t('shared.actions.close')}
+                  onClick={(event) => {
+                    dissolve(event.currentTarget)
+                    handleClose(notice.id)
+                  }}
                 >
                   <CloseRounded fontSize="inherit" />
                 </IconButton>

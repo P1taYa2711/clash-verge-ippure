@@ -40,18 +40,19 @@ type SearchProps = {
   onClick?: (e: MouseEvent<HTMLDivElement>) => void
 }
 
-const StyledTextField = styled(TextField)(({ theme }) => ({
+const StyledTextField = styled(TextField)({
   '& .MuiInputBase-root': {
-    background: theme.palette.mode === 'light' ? '#fff' : undefined,
+    background: 'var(--cv-card-bg)',
+    '&.Mui-focused': { boxShadow: '0 0 0 3px var(--background-color-alpha)' },
     paddingRight: '4px',
   },
   "& .MuiInputBase-root svg[aria-label='active'] path": {
-    fill: theme.palette.primary.light,
+    fill: 'var(--cv-accent)',
   },
   "& .MuiInputBase-root svg[aria-label='inactive'] path": {
     fill: '#A7A7A7',
   },
-}))
+})
 
 const iconStyle = {
   style: {

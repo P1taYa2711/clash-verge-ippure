@@ -991,6 +991,7 @@ export interface TranslationResources {
               trafficGraph: string
               trayIcon: string
               tunTrayIcon: string
+              visualEffects: string
             }
             options: {
               icon: {

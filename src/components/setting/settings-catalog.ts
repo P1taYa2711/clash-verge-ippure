@@ -443,6 +443,8 @@ const settingsCatalog: readonly SettingEntry[] = [
   ...group(layoutFields, {
     'settings.components.verge.layout.fields.preferSystemTitlebar':
       'preferSystemTitlebar',
+    'settings.components.verge.layout.fields.visualEffects':
+      'motion animations 动画 特效',
     'settings.components.verge.layout.fields.trafficGraph': 'trafficGraph',
     'settings.components.verge.layout.fields.memoryUsage': 'memoryUsage',
     'settings.components.verge.layout.fields.proxyGroupIcon': 'proxyGroupIcon',

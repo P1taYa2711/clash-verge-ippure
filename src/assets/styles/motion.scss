@@ -1,0 +1,229 @@
+// Keep the resting state independent of animation support and user preferences.
+:root {
+  --cv-elevation: 0 1px 2px var(--cv-shadow), 0 5px 16px -8px var(--cv-shadow);
+  --cv-spring: cubic-bezier(.26, 1.52, .48, 1);
+  --cv-ease: cubic-bezier(.2, .78, .22, 1);
+}
+
+.base-page > header {
+  gap: 8px;
+  container-type: inline-size;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--cv-card-bg) 56%, transparent), transparent 78%);
+}
+
+.cv-heading {
+  font-size: 18px;
+  line-height: 1.4;
+  letter-spacing: -.025em;
+  font-weight: 650;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (width < 560px) {
+  .cv-heading { display: none; }
+}
+
+.layout .layout-content__left {
+  background-image: radial-gradient(ellipse 100% 180px at 20% 0%, color-mix(in srgb, var(--primary-main) 6%, transparent), transparent);
+}
+
+.the-menu [aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  width: 3px;
+  height: 18px;
+  border-radius: 0 4px 4px 0;
+  background: var(--cv-accent);
+}
+
+.cv-segments {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--cv-segment-bg);
+  border: 1px solid var(--cv-border-color);
+
+  &::before {
+    content: "";
+    opacity: 0;
+    position: absolute;
+    inset: 3px auto 3px 3px;
+    width: calc((100% - 6px) / 3);
+    border-radius: inherit;
+    background: var(--cv-segment-active-bg);
+    box-shadow: 0 1px 4px var(--cv-shadow), 0 0 0 .5px var(--cv-border-color);
+    pointer-events: none;
+  }
+
+  @for $pos from 1 through 3 {
+    &:has(> :nth-child(#{$pos}):is([aria-selected="true"], [aria-pressed="true"]))::before {
+      opacity: 1;
+      transform: translateX(($pos - 1) * 100%);
+    }
+  }
+}
+
+.cv-surface:has(.cv-theme-picker) { container-type: inline-size; }
+
+@container (width < 390px) {
+  .cv-theme-picker svg { display: none; }
+}
+
+.base-page .cv-surface {
+  box-sizing: border-box;
+  box-shadow: var(--cv-elevation);
+}
+
+.cv-glint { position: relative; }
+
+.cv-family {
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--primary-main) 6%, transparent), transparent 52%);
+}
+
+.MuiDialog-root .MuiDialog-paper:not(.MuiDialog-paperFullScreen) {
+  box-shadow: 0 24px 72px -12px rgba(8, 16, 34, .27), 0 2px 8px var(--cv-shadow);
+}
+
+.MuiPopover-root .MuiPopover-paper {
+  background-color: var(--cv-card-bg);
+  border: 1px solid var(--cv-border-color);
+  box-shadow: 0 8px 28px var(--cv-shadow);
+}
+
+.cv-dust {
+  position: fixed;
+  z-index: 1600;
+  pointer-events: none;
+  i {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background-color: var(--cv-accent);
+    &:nth-child(even) { background-color: #36bfa6; }
+  }
+}
+
+// Only animate stable containers. Never animate individual virtualized rows.
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-cv-static]) {
+    .base-container {
+      transform-origin: 50% 0;
+      animation: cv-fold 225ms var(--cv-ease) backwards;
+    }
+
+    .cv-layer {
+      animation: cv-stack 280ms var(--cv-ease) backwards;
+      &:nth-child(2) { animation-delay: 32ms; }
+      &:nth-child(3) { animation-delay: 56ms; }
+      &:nth-child(n+4) { animation-delay: 76ms; }
+    }
+
+    .cv-heading,
+    .cv-island .MuiAlert-message {
+      animation: cv-rise 180ms var(--cv-ease) backwards;
+    }
+
+    .cv-island {
+      animation: cv-island 310ms var(--cv-ease) backwards;
+      .MuiAlert-message { animation-delay: 75ms; }
+    }
+
+    .the-menu [aria-current="page"] {
+      &::before, .MuiListItemIcon-root {
+        animation: cv-pop 300ms var(--cv-spring) backwards;
+      }
+    }
+
+    .cv-segments::before { transition: transform 290ms var(--cv-spring); }
+    .cv-chevron { transition: transform 180ms var(--cv-ease); }
+
+    .MuiSwitch-root .MuiSwitch-switchBase {
+      transition-timing-function: var(--cv-spring);
+    }
+    .MuiSwitch-thumb { transition: transform 240ms var(--cv-spring); }
+    .MuiSwitch-root:active .MuiSwitch-thumb { transform: scale(1.12, .87); }
+
+    :is(.base-page, .MuiDialog-root) :is(.MuiButton-root, .MuiIconButton-root) {
+      transition: scale 220ms var(--cv-spring), background-color 140ms ease, color 140ms ease;
+      &:active { scale: .94; transition-duration: 65ms; }
+    }
+
+    .MuiDialog-paper:not(.MuiDialog-paperFullScreen) {
+      animation: cv-stack 210ms var(--cv-ease) backwards;
+    }
+
+    .cv-attention { animation: cv-pop 350ms var(--cv-spring) 2; }
+
+    // Paint a single pass only on engagement, clipped to a one-pixel rim.
+    @supports (mask-composite: exclude) {
+      .cv-glint:is(:hover, :focus-within, .cv-active-profile, .cv-testing)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        border-radius: inherit;
+        padding: 1px;
+        background: linear-gradient(115deg, transparent 36%, var(--cv-accent), #48ded0, transparent 64%) 100% 0 / 320% 100%;
+        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+        opacity: 0;
+        animation: cv-sheen 650ms ease-out;
+      }
+    }
+  }
+
+  // Keep animation names stable across tray hide/show so completed entries stay settled.
+  :root[data-cv-hidden] {
+    :is(.base-container, .cv-layer, .cv-heading, .cv-island, .cv-island .MuiAlert-message,
+      .the-menu .MuiListItemIcon-root, .MuiDialog-paper, .cv-attention),
+    .the-menu [aria-current="page"]::before, .cv-glint::after {
+      animation-duration: 0s !important;
+      animation-delay: 0s !important;
+    }
+    .cv-dust { display: none; }
+  }
+
+  :root[data-cv-mirror]::view-transition-old(root),
+  :root[data-cv-mirror]::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  :root[data-cv-mirror]::view-transition-new(root) {
+    animation: cv-mirror 340ms var(--cv-ease) both;
+  }
+}
+
+@keyframes cv-fold {
+  from { opacity: .4; transform: perspective(1000px) rotateX(-3deg) translateY(5px); }
+}
+@keyframes cv-rise {
+  from { opacity: 0; transform: translateY(5px); }
+}
+@keyframes cv-stack {
+  from { opacity: .4; transform: translateY(13px) scale(.982); }
+}
+@keyframes cv-pop {
+  from { transform: scale(.64); }
+}
+@keyframes cv-island {
+  0% { clip-path: inset(calc(50% - 7px) calc(50% - 21px) round 30px); }
+  55% { clip-path: inset(2px 6% round 24px); }
+  100% { clip-path: inset(-40px round 18px); }
+}
+@keyframes cv-sheen {
+  0% { opacity: 0; background-position: 100% 0; }
+  25%, 70% { opacity: .95; }
+  100% { opacity: 0; background-position: 0 0; }
+}
+@keyframes cv-mirror {
+  from { clip-path: inset(0 50% 0 50% round 64px); }
+  to { clip-path: inset(0 round 0); }
+}

@@ -4,10 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       run_windows:
-        description: '运行 Windows x64（安装版 + 便携版）'
+        description: '运行 Windows x64'
         required: false
         type: boolean
         default: true
+      windows_portable_only:
+        description: 'Windows 仅打包便携版 ZIP（跳过安装程序）'
+        required: false
+        type: boolean
+        default: false
       run_windows_arm64:
         description: '运行 Windows ARM64（可选）'
         required: false
@@ -119,7 +124,14 @@ jobs:
           rustup target list --installed
           echo "Rust target ${{ matrix.target }} installed."
 
+      - name: Build Windows portable executable
+        if: matrix.os == 'windows-latest' && inputs.windows_portable_only
+        env:
+          NODE_OPTIONS: '--max_old_space_size=4096'
+        run: pnpm exec tauri build --target ${{ matrix.target }} --no-bundle
+
       - name: Tauri build
+        if: matrix.os != 'windows-latest' || !inputs.windows_portable_only
         uses: tauri-apps/tauri-action@v1
         env:
           NODE_OPTIONS: '--max_old_space_size=4096'
@@ -189,7 +201,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Artifacts (Windows Installer)
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'windows-latest' && !inputs.windows_portable_only
         uses: actions/upload-artifact@v7
         with:
           archive: false

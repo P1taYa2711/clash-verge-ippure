@@ -605,14 +605,7 @@ const ProfilePage = () => {
                     'profiles.page.feedback.tooltips.forceRefreshStaleData',
                   )}
                   onClick={onEmergencyRefresh}
-                  sx={{
-                    animation: 'pulse 2s infinite',
-                    '@keyframes pulse': {
-                      '0%': { opacity: 1 },
-                      '50%': { opacity: 0.5 },
-                      '100%': { opacity: 1 },
-                    },
-                  }}
+                  className="cv-attention"
                 >
                   <ClearRounded />
                 </IconButton>

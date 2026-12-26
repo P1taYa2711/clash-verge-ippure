@@ -47,19 +47,25 @@ const SettingPage = () => {
             columns={{ xs: 6, sm: 6, md: 12 }}
             sx={{ display: hidden ? 'none' : undefined }}
           >
-            <Grid size={6}>
-              <Box sx={{ ...cardSx, marginBottom: 2 }}>
+            <Grid className="cv-layer" size={6}>
+              <Box
+                className="cv-surface cv-glint"
+                sx={{ ...cardSx, marginBottom: 2 }}
+              >
                 <SettingSystem onError={onError} />
               </Box>
-              <Box sx={cardSx}>
+              <Box className="cv-surface cv-glint" sx={cardSx}>
                 <SettingClash onError={onError} />
               </Box>
             </Grid>
-            <Grid size={6}>
-              <Box sx={{ ...cardSx, marginBottom: 2 }}>
+            <Grid className="cv-layer" size={6}>
+              <Box
+                className="cv-surface cv-glint"
+                sx={{ ...cardSx, marginBottom: 2 }}
+              >
                 <SettingVergeBasic onError={onError} />
               </Box>
-              <Box sx={cardSx}>
+              <Box className="cv-surface cv-glint" sx={cardSx}>
                 <SettingVergeAdvanced onError={onError} />
               </Box>
             </Grid>

@@ -1,17 +1,8 @@
-let removed = false
-
-export const hideInitialOverlay = (): number | undefined => {
-  if (removed) return undefined
-
+export const hideInitialOverlay = () => {
   const overlay = document.getElementById('initial-loading-overlay')
-  if (!overlay) {
-    removed = true
-    return undefined
-  }
+  if (!overlay || overlay.dataset.hidden) return
 
-  removed = true
   overlay.dataset.hidden = 'true'
-
-  const timer = window.setTimeout(() => overlay.remove(), 200)
-  return timer
+  // The overlay belongs to the document, including across StrictMode remounts.
+  window.setTimeout(() => overlay.remove(), 240)
 }

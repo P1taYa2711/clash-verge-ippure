@@ -16,6 +16,7 @@ import {
 } from '@/components/layout/window-controller'
 import { useI18n } from '@/hooks/use-i18n'
 import { useVerge } from '@/hooks/use-verge'
+import { useVisibility } from '@/hooks/use-visibility'
 import { useWindowDecorations } from '@/hooks/use-window'
 import { useEventBus } from '@/services/bus'
 import { handleNoticeMessage } from '@/services/notice-handlers'
@@ -70,6 +71,13 @@ const Layout = () => {
       ) : null,
     [decorated],
   )
+
+  const visible = useVisibility()
+  useEffect(() => {
+    const root = document.documentElement
+    root.toggleAttribute('data-cv-hidden', !visible)
+    return () => root.removeAttribute('data-cv-hidden')
+  }, [visible])
 
   useLoadingOverlay(themeReady)
 
