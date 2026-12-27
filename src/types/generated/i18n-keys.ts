@@ -486,6 +486,7 @@ export const translationKeys = [
   'proxies.page.chain.duplicateNode',
   'proxies.page.chain.entryNode',
   'proxies.page.chain.exitNode',
+  'proxies.page.messages.globalRouting',
   'proxies.page.messages.directMode',
   'proxies.page.title.default',
   'proxies.page.title.chainMode',

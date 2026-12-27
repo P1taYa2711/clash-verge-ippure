@@ -87,6 +87,7 @@
       "exitNode": "Exit"
     },
     "messages": {
+      "globalRouting": "GLOBAL controls the exit. Switch to Rule mode for service-based routing.",
       "directMode": "Direct Mode"
     },
     "title": {

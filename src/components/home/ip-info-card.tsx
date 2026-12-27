@@ -14,7 +14,6 @@ import {
   IconButton,
   LinearProgress,
   Skeleton,
-  Switch,
   Tooltip,
   Typography,
 } from '@mui/material'
@@ -28,6 +27,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Switch } from '@/components/base'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useVisibility } from '@/hooks/use-visibility'
 import type {
@@ -838,12 +838,13 @@ export const IpInfoCard = () => {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
+            gap: 1,
             opacity: 0.7,
             fontSize: '0.7rem',
           }}
         >
           <FormControlLabel
-            sx={{ m: 0 }}
+            sx={{ m: 0, gap: 1, flexShrink: 0 }}
             control={
               <Switch
                 size="small"

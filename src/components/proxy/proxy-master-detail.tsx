@@ -26,7 +26,7 @@ import { useLockFn } from 'ahooks'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useGroupsDelays } from '@/hooks/use-group-delays'
+import { useGroupDelays } from '@/hooks/use-group-delays'
 import { useProxySelection } from '@/hooks/use-proxy-selection'
 import { useVerge } from '@/hooks/use-verge'
 import {
@@ -37,10 +37,8 @@ import {
 import delayManager, { type DelaySnapshot } from '@/services/delay'
 import { compareScoredNodes } from '@/services/node-scoring'
 import {
-  findCurrentGroupMember,
   isInteractableMember,
   resolveMember,
-  type ProxyGroupView,
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
 import { extractNodeFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
@@ -48,6 +46,7 @@ import { extractNodeFlag, FLAG_EMOJI_FONT_FAMILY } from '@/utils/country-flag'
 import { NodeQualityDialog } from './node-quality-dialog'
 import { ProxyEmptyState } from './proxy-empty-state'
 import { resolveEmptyListReason } from './proxy-empty-state-model'
+import { selectMasterGroups } from './proxy-master-groups'
 import { useNodeQuality } from './use-node-quality'
 
 interface ProxyMasterDetailProps {
@@ -110,32 +109,18 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
     toggleMemberFavorite,
   } = useNodeQuality(scoreFamily)
 
-  const groups: ProxyGroupView[] = useMemo(() => {
-    if (!proxyView) return []
-    if (mode === 'rule') {
-      const list =
-        proxyView.groups.length || !proxyView.global
-          ? proxyView.groups
-          : [proxyView.global]
-      return list.filter((g) => !g.hidden)
-    }
-    const { global } = proxyView
-    if (!global) return []
-    const current = findCurrentGroupMember(proxyView, global)?.member
-    return current?.kind === 'group' ? [global, current.group] : [global]
-  }, [mode, proxyView])
-
-  const groupNames = useMemo(() => groups.map((g) => g.name), [groups])
-  const groupDelays = useGroupsDelays(groupNames)
+  const groups = useMemo(
+    () => (proxyView ? selectMasterGroups(proxyView, mode) : []),
+    [mode, proxyView],
+  )
 
   const activeGroup = useMemo(() => {
     if (!groups.length) return null
     return groups.find((g) => g.name === selectedGroupName) ?? groups[0] ?? null
   }, [groups, selectedGroupName])
 
-  const activeGroupDelays = activeGroup
-    ? groupDelays.get(activeGroup.name)
-    : undefined
+  const delays = useGroupDelays(activeGroup?.name ?? null, undefined, true)
+  const activeGroupDelays = typeof delays === 'number' ? undefined : delays
 
   const activeMembers = useMemo(() => {
     if (!proxyView || !activeGroup) return []
@@ -530,6 +515,13 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
               </MenuItem>
             ))}
           </TextField>
+          {mode === 'global' &&
+            proxyView?.global &&
+            activeGroup !== proxyView.global && (
+              <Typography variant="caption" color="text.secondary">
+                {t('proxies.page.messages.globalRouting')}
+              </Typography>
+            )}
         </Box>
       </Box>
 

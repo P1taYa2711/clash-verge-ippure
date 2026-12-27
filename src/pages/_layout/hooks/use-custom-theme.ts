@@ -245,44 +245,6 @@ export const useCustomTheme = () => {
               },
             },
           },
-          MuiSwitch: {
-            styleOverrides: {
-              root: {
-                width: 42,
-                height: 24,
-                padding: 0,
-              },
-              switchBase: {
-                padding: 0,
-                margin: 2,
-                transitionDuration: '200ms',
-                '&.Mui-checked': {
-                  transform: 'translateX(18px)',
-                  color: '#fff',
-                  '& + .MuiSwitch-track': {
-                    backgroundColor: mode === 'light' ? '#34C759' : '#2563EB',
-                    opacity: 1,
-                    border: 0,
-                  },
-                },
-              },
-              thumb: {
-                boxSizing: 'border-box',
-                width: 20,
-                height: 20,
-                backgroundColor: '#FFFFFF',
-                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.28)',
-              },
-              track: {
-                borderRadius: 12,
-                backgroundColor:
-                  mode === 'light'
-                    ? 'rgba(120, 120, 128, 0.28)'
-                    : 'rgba(120, 120, 128, 0.36)',
-                opacity: 1,
-              },
-            },
-          },
           MuiOutlinedInput: {
             styleOverrides: {
               root: {

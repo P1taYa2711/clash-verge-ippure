@@ -752,6 +752,7 @@ export interface TranslationResources {
         }
         messages: {
           directMode: string
+          globalRouting: string
         }
         modes: {
           direct: string

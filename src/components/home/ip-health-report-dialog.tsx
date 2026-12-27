@@ -16,7 +16,6 @@ import {
   Divider,
   FormControlLabel,
   LinearProgress,
-  Switch,
   Typography,
 } from '@mui/material'
 import {
@@ -30,7 +29,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
-import { BaseDialog } from '@/components/base'
+import { BaseDialog, Switch } from '@/components/base'
 import type {
   IpFieldBasis,
   IpInfo,
@@ -1086,9 +1085,16 @@ export const IpHealthReportDialog = ({
                 {t('home.components.ipInfo.report.changesTitle')}
               </Typography>
             </Box>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                flexWrap: 'wrap',
+              }}
+            >
               <FormControlLabel
-                sx={{ m: 0 }}
+                sx={{ m: 0, gap: 1 }}
                 control={
                   <Switch
                     size="small"
@@ -1164,9 +1170,16 @@ export const IpHealthReportDialog = ({
               />
             </Box>
             {!isReadOnlySnapshot && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  flexWrap: 'wrap',
+                }}
+              >
                 <FormControlLabel
-                  sx={{ m: 0 }}
+                  sx={{ m: 0, gap: 1 }}
                   control={
                     <Switch
                       size="small"
