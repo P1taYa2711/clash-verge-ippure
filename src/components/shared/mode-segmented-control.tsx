@@ -20,16 +20,7 @@ export const ModeSegmentedControl = ({
     <Box
       role="tablist"
       aria-label={t('home.page.cards.proxyMode')}
-      sx={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        p: '3px',
-        borderRadius: '999px',
-        bgcolor: 'var(--cv-segment-bg)',
-        border: '1px solid var(--cv-border-color)',
-        backdropFilter: 'blur(12px)',
-        gap: '2px',
-      }}
+      className="cv-segments"
     >
       {CLASH_MODES.map((mode) => {
         const active = mode === currentMode
@@ -48,8 +39,8 @@ export const ModeSegmentedControl = ({
               appearance: 'none',
               border: 'none',
               cursor: 'pointer',
-              px: 2.25,
-              py: 0.55,
+              position: 'relative',
+              padding: '6px 12px',
               minWidth: 64,
               borderRadius: '999px',
               fontFamily: 'inherit',
@@ -57,11 +48,8 @@ export const ModeSegmentedControl = ({
               fontWeight: active ? 600 : 500,
               lineHeight: 1.3,
               color: active ? 'text.primary' : 'text.secondary',
-              bgcolor: active ? 'var(--cv-segment-active-bg)' : 'transparent',
-              boxShadow: active
-                ? '0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px var(--cv-border-strong)'
-                : 'none',
-              transition: 'all 0.18s ease',
+              bgcolor: 'transparent',
+              whiteSpace: 'nowrap',
               '&:hover': {
                 color: 'text.primary',
               },

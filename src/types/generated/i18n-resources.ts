@@ -213,6 +213,58 @@ export interface TranslationResources {
             title: string
             unavailable: string
           }
+          report: {
+            cancelCheck: string
+            changesTitle: string
+            clearHistory: string
+            copied: string
+            copiedShort: string
+            copyFailed: string
+            copySanitized: string
+            delayStatus: {
+              cancelled: string
+              done: string
+              failed: string
+              idle: string
+              running: string
+              skipped: string
+            }
+            dnsConsent: string
+            dnsHint: string
+            dnsRun: string
+            dnsStatus: {
+              checking: string
+              error: string
+              observed: string
+              untested: string
+            }
+            dnsTitle: string
+            exitUnconfirmedTag: string
+            expiredBadge: string
+            familyNotDetected: string
+            jointCheck: string
+            noHistoryDiff: string
+            noHistoryInsufficient: string
+            noHistoryUnattributed: string
+            progressDelay: string
+            progressIp: string
+            progressServices: string
+            qualityScoreLabel: string
+            refreshIp: string
+            retryFailed: string
+            retryLatency: string
+            saveHistoryOptIn: string
+            scoreBreakdown: string
+            scoreMissingExit: string
+            scoreMissingLatency: string
+            selectTargetsLabel: string
+            servicesCounts: string
+            servicesTitle: string
+            targetsDisclosure: string
+            title: string
+            viewAllServices: string
+            webCounts: string
+          }
           status: {
             exitChangedDebouncing: string
             exitChangedPending: string
@@ -240,8 +292,10 @@ export interface TranslationResources {
             adminMode: string
             adminServiceMode: string
             notRunning: string
+            portableManualUpdate: string
             serviceMode: string
             sidecarMode: string
+            updateDisabled: string
           }
           fields: {
             autoLaunch: string
@@ -249,6 +303,9 @@ export interface TranslationResources {
             osInfo: string
             runningMode: string
             vergeVersion: string
+          }
+          notifications: {
+            portableServiceDisabled: string
           }
           title: string
         }
@@ -307,6 +364,14 @@ export interface TranslationResources {
     }
     layout: {
       components: {
+        configMigration: {
+          failed: string
+          message: string
+          migrate: string
+          skip: string
+          success: string
+          title: string
+        }
         navigation: {
           menu: {
             collapseNavBar: string
@@ -687,6 +752,7 @@ export interface TranslationResources {
         }
         messages: {
           directMode: string
+          globalRouting: string
         }
         modes: {
           direct: string
@@ -722,6 +788,49 @@ export interface TranslationResources {
           sortDelay: string
           sortName: string
         }
+      }
+      quality: {
+        actions: {
+          favorite: string
+          sortScore: string
+          viewReport: string
+        }
+        detailTitle: string
+        filters: {
+          allServices: string
+          favorites: string
+          residential: string
+          validScore: string
+        }
+        metrics: {
+          delayTestUrl: string
+          latency: string
+          purity: string
+          services: string
+        }
+        missingReasons: {
+          empty_target_set: string
+          expired: string
+          incomparable_baseline: string
+          missing_latency_samples: string
+          missing_latency_samples_count: string
+          missing_purity_score: string
+          missing_score_source: string
+          service_exit_unconfirmed: string
+          unattributed: string
+          unconfirmed_services: string
+        }
+        missingTitle: string
+        status: {
+          exitUnconfirmed: string
+          expired: string
+          noScore: string
+          noSource: string
+          pending: string
+          unattributed: string
+          unconfirmed: string
+        }
+        weightsHint: string
       }
     }
     rules: {
@@ -828,6 +937,9 @@ export interface TranslationResources {
             }
             notifications: {
               latestVersion: string
+              updateChannelNotConfigured: string
+              updatePortableManualOnly: string
+              updateUpstreamBlocked: string
               versionCopied: string
             }
             title: string
@@ -880,6 +992,7 @@ export interface TranslationResources {
               trafficGraph: string
               trayIcon: string
               tunTrayIcon: string
+              visualEffects: string
             }
             options: {
               icon: {
@@ -950,6 +1063,7 @@ export interface TranslationResources {
             coreNotReady: string
             directFallback: string
             guardStopped: string
+            ownerConflict: string
             privilegeRequired: string
             sidecarWhileServiceReady: string
             systemCallFailed: string
@@ -975,6 +1089,7 @@ export interface TranslationResources {
             sidecarFallback: string
             uninstallSuccess: string
           }
+          runtimeConflict: string
           updater: {
             withClashProxyFailed: string
             withClashProxySuccess: string
@@ -1044,6 +1159,15 @@ export interface TranslationResources {
             webdavRefreshFailed: string
             webdavRefreshSuccess: string
             webdavUrlRequired: string
+          }
+          migration: {
+            description: string
+            migrateAction: string
+            rollbackAction: string
+            rollbackDescription: string
+            rollbackFailed: string
+            rollbackSuccess: string
+            title: string
           }
           table: {
             actions: string
@@ -1262,6 +1386,7 @@ export interface TranslationResources {
           }
           title: string
           tooltips: {
+            autoCheckUpdateDisabled: string
             autoCloseConnections: string
             autoDelayDetection: string
             autoSwitchSelectorGroup: string
@@ -1507,11 +1632,20 @@ export interface TranslationResources {
           }
         }
         system: {
+          actions: {
+            cleanupPortableAutoLaunch: string
+          }
           fields: {
             autoLaunch: string
             silentStart: string
           }
           notifications: {
+            portableAutoLaunch: {
+              cleaned: string
+              failed: string
+              noneFound: string
+              requiresAdmin: string
+            }
             tunMode: {
               autoDisabled: string
               autoDisableFailed: string
@@ -1523,6 +1657,7 @@ export interface TranslationResources {
             tunMode: string
           }
           tooltips: {
+            portableAutoLaunch: string
             silentStart: string
           }
         }
@@ -1678,12 +1813,31 @@ export interface TranslationResources {
       }
     }
     tests: {
+      categories: {
+        ai: string
+        all: string
+        custom: string
+        dev: string
+        media: string
+        other: string
+        social: string
+      }
       components: {
         item: {
           actions: {
             test: string
           }
         }
+      }
+      filters: {
+        all: string
+        available: string
+        failed: string
+        restricted: string
+        unconfirmed: string
+      }
+      goals: {
+        webReachability: string
       }
       modals: {
         test: {
@@ -1703,6 +1857,22 @@ export interface TranslationResources {
             edit: string
           }
         }
+      }
+      outcomes: {
+        available: string
+        cancelled: string
+        challenge: string
+        error_dns: string
+        error_network: string
+        error_timeout: string
+        error_tls: string
+        forbidden: string
+        login_required: string
+        pending: string
+        rate_limited: string
+        region_only: string
+        restricted: string
+        web_reachable: string
       }
       page: {
         actions: {
@@ -1730,9 +1900,20 @@ export interface TranslationResources {
         page: {
           actions: {
             add: string
+            cancel: string
+            retryFailed: string
+            selectItem: string
             testing: string
+            testSelected: string
           }
+          attribution: {
+            confirmed: string
+            unattributed: string
+          }
+          batchHint: string
           customModal: {
+            categoryLabel: string
+            editTitle: string
             errors: {
               credentialsForbidden: string
               duplicateName: string
@@ -1744,10 +1925,17 @@ export interface TranslationResources {
             urlPlaceholder: string
           }
           empty: string
+          exitEvidence: {
+            confirmed: string
+            unconfirmed: string
+          }
+          inScoreSet: string
+          legacyPendingRetest: string
           messages: {
             detectionFailedWithName: string
             detectionTimeout: string
           }
+          rateLimitCooldown: string
           title: string
         }
       }

@@ -5,6 +5,7 @@ import { useGroupsDelays } from '@/hooks/use-group-delays'
 import { useVerge } from '@/hooks/use-verge'
 import { useAppRefreshers, useProxiesData } from '@/providers/app-data-context'
 import { type DelaySnapshot } from '@/services/delay'
+import { compareScoredNodes } from '@/services/node-scoring'
 import {
   findCurrentGroupMember,
   resolveMember,
@@ -20,6 +21,7 @@ import {
   useHeadStateNew,
   type HeadState,
 } from './use-head-state'
+import { useNodeQuality } from './use-node-quality'
 import { useWindowWidth } from './use-window-width'
 
 export interface ResolvedMemberOccurrence {
@@ -64,6 +66,7 @@ type GroupCache = {
   /// This group's own delays. Compared by identity so that a test settling in one group
   /// does not throw away every other group's sorted order.
   delays: DelaySnapshot | undefined
+  qualityToken?: unknown
   occurrences: ResolvedMemberOccurrence[] | undefined
   projected: ResolvedMemberOccurrence[] | undefined
   items: IRenderItem[]
@@ -128,6 +131,8 @@ export const useRenderList = (
   const { verge } = useVerge()
   const { width } = useWindowWidth()
   const [headStates, setHeadState] = useHeadStateNew()
+  const { diag, activeBaseline, lookupMember } = useNodeQuality('ipv4')
+  const qualityToken = diag.nodeSnapshots
   const latencyTimeout = verge?.default_latency_timeout
   const { data: runtimeConfig } = useRuntimeConfig(!!isChainMode)
   const runtimeProxies = (
@@ -252,7 +257,8 @@ export const useRenderList = (
         cached.headState === headState &&
         cached.col === col &&
         cached.latencyTimeout === latencyTimeout &&
-        cached.delays === groupDelays.get(group.name)
+        cached.delays === groupDelays.get(group.name) &&
+        (headState.sortType !== 3 || cached.qualityToken === qualityToken)
       ) {
         return cached.items
       }
@@ -280,6 +286,18 @@ export const useRenderList = (
             useRegularExpression: headState.filterUseRegularExpression,
           },
         )
+        if (headState.sortType === 3 && projected.length > 1) {
+          projected = projected
+            .map((entry, originalIndex) => ({
+              entry,
+              originalIndex,
+              score: lookupMember(entry.member, group.name).score,
+            }))
+            .sort((left, right) =>
+              compareScoredNodes(left, right, activeBaseline),
+            )
+            .map(({ entry }) => entry)
+        }
         // Repeated names still need new member props while item listeners share a key.
         if (
           !refreshRepeated &&
@@ -295,6 +313,7 @@ export const useRenderList = (
             ...cached,
             latencyTimeout,
             delays: groupDelays.get(group.name),
+            qualityToken,
           })
           return cached.items
         }
@@ -378,14 +397,17 @@ export const useRenderList = (
     prevListRef.current = filtered
     return filtered
   }, [
+    activeBaseline,
     chainOccurrences,
     col,
     groupDelays,
     headStates,
     isChainMode,
     latencyTimeout,
+    lookupMember,
     mode,
     proxyView,
+    qualityToken,
     renderGroups,
     repeatedNameGroups,
     selectedGroup,

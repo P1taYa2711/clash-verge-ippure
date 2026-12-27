@@ -571,7 +571,12 @@ const PersistentProxySelect = ({
     })
     return sortType === 2
       ? unsorted.sort((a, b) => a.name.localeCompare(b.name))
-      : sortProxyOptions(unsorted, sortType, delays.of, latencyTimeout)
+      : sortProxyOptions(
+          unsorted,
+          sortType === 3 ? 0 : sortType,
+          delays.of,
+          latencyTimeout,
+        )
   }, [delays, group.members, latencyTimeout, sortType, view])
 
   const handleChange = useCallback(
@@ -716,7 +721,7 @@ export const CurrentProxyCard = () => {
 
   const [sortType, setSortType] = useState<ProxySortType>(() => {
     const savedSortType = localStorage.getItem(STORAGE_KEY_SORT_TYPE)
-    return savedSortType ? (Number(savedSortType) as ProxySortType) : 0
+    return savedSortType ? (Number(savedSortType) as ProxySortType) : 1
   })
 
   const [pickedGroupName, setPickedGroupName] = useState('')

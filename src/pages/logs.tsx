@@ -20,6 +20,7 @@ import { useClashLog } from '@/hooks/use-clash-log'
 import { useLogData } from '@/hooks/use-log-data'
 import { usePageSearch } from '@/hooks/use-page-search'
 import { useVisibility } from '@/hooks/use-visibility'
+import { dissolve } from '@/utils/motion'
 
 const LogPage = () => {
   const { t } = useTranslation()
@@ -141,7 +142,8 @@ const LogPage = () => {
           <Button
             size="small"
             variant="contained"
-            onClick={() => {
+            onClick={(event) => {
+              if (filterLogs.length) dissolve(event.currentTarget)
               refreshGetClashLog(true)
             }}
           >

@@ -3,7 +3,8 @@ use crate::{
     cmd::StringifyErr as _,
     core::{
         SilentUpdater,
-        updater::{DownloadEvent, InstallUpdateOutcome},
+        migration::{self, LegacyMigrationResult, LegacyMigrationStatus},
+        updater::{AppUpdatePolicy, DownloadEvent, InstallUpdateOutcome},
     },
     feat,
     utils::dirs,
@@ -58,6 +59,58 @@ pub async fn exit_app() {
 pub async fn restart_app() -> CmdResult<()> {
     feat::restart_app().await;
     Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_app_update_policy(app_handle: AppHandle) -> AppUpdatePolicy {
+    SilentUpdater::policy(&app_handle)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_legacy_migration_status() -> CmdResult<LegacyMigrationStatus> {
+    migration::get_legacy_migration_status().stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn migrate_legacy_config() -> CmdResult<LegacyMigrationResult> {
+    migration::migrate_legacy_config().await.stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn dismiss_legacy_migration() -> CmdResult<()> {
+    migration::dismiss_legacy_migration().stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn rollback_legacy_migration() -> CmdResult<()> {
+    migration::rollback_legacy_migration().await.stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_portable_auto_launch_status() -> CmdResult<crate::core::autostart::PortableAutoLaunchStatus> {
+    crate::core::autostart::get_portable_auto_launch_status()
+        .await
+        .stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn cleanup_portable_auto_launch() -> CmdResult<crate::core::autostart::PortableAutoLaunchCleanupReport> {
+    crate::core::autostart::cleanup_portable_auto_launch()
+        .await
+        .stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn take_runtime_conflict_notice() -> Option<std::string::String> {
+    crate::config::port::take_runtime_conflict_notice()
 }
 
 #[tauri::command]

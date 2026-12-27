@@ -5,7 +5,7 @@ import { compileStringMatcher } from '@/utils/search-matcher'
 
 import type { ResolvedMemberOccurrence } from './use-render-list'
 
-export type ProxySortType = 0 | 1 | 2
+export type ProxySortType = 0 | 1 | 2 | 3
 
 export type ProxySearchState = {
   matchCase?: boolean
@@ -109,7 +109,7 @@ function sortProxies(
       .map(({ proxy }) => proxy)
   }
   const list = proxies.slice()
-  if (sortType !== 1) {
+  if (sortType === 2) {
     list.sort((a, b) => a.member.ref.name.localeCompare(b.member.ref.name))
   }
 

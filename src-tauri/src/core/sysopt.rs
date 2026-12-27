@@ -1,6 +1,6 @@
 use crate::{
     config::{Config, MixedPort},
-    core::proxy_control::{self, SystemProxyStateUnknown},
+    core::proxy_control::{self, SysproxyFailure, SystemProxyStateUnknown},
     singleton,
     utils::server,
 };
@@ -74,6 +74,101 @@ fn authoritative_state_from(
 enum OsProxyState {
     AlreadyApplied,
     DifferentOrUnknown,
+}
+
+fn sys_endpoint_matches(left: &Sysproxy, right: &Sysproxy) -> bool {
+    left.host.trim().eq_ignore_ascii_case(right.host.trim()) && left.port == right.port
+}
+
+fn pac_url_matches(left: &Autoproxy, right: &Autoproxy) -> bool {
+    left.url.trim().eq_ignore_ascii_case(right.url.trim())
+}
+
+fn external_sysproxy_owner(
+    current_sys: &Sysproxy,
+    current_auto: &Autoproxy,
+    desired_sys: &Sysproxy,
+    desired_auto: &Autoproxy,
+    last_applied: Option<&(Sysproxy, Autoproxy)>,
+) -> Option<std::string::String> {
+    if current_sys.enable {
+        let matches_desired = desired_sys.enable && sys_endpoint_matches(current_sys, desired_sys);
+        let matches_ours = last_applied
+            .is_some_and(|(applied_sys, _)| applied_sys.enable && sys_endpoint_matches(current_sys, applied_sys));
+        if !matches_desired && !matches_ours {
+            let host = current_sys.host.trim();
+            return Some(if host.is_empty() && current_sys.port == 0 {
+                "enabled (unknown endpoint)".to_owned()
+            } else {
+                format!("{host}:{}", current_sys.port)
+            });
+        }
+    }
+
+    if current_auto.enable {
+        let matches_desired = desired_auto.enable && pac_url_matches(current_auto, desired_auto);
+        let matches_ours = last_applied
+            .is_some_and(|(_, applied_auto)| applied_auto.enable && pac_url_matches(current_auto, applied_auto));
+        if !matches_desired && !matches_ours {
+            let url = current_auto.url.trim();
+            return Some(if url.is_empty() {
+                "PAC (unknown URL)".to_owned()
+            } else {
+                url.to_owned()
+            });
+        }
+    }
+
+    None
+}
+
+fn should_skip_clear_global(current_sys: &Sysproxy, last_applied: Option<&(Sysproxy, Autoproxy)>) -> bool {
+    if !current_sys.enable {
+        return false;
+    }
+    match last_applied {
+        Some((applied_sys, _)) => !applied_sys.enable || !sys_endpoint_matches(current_sys, applied_sys),
+        None => true,
+    }
+}
+
+fn should_skip_clear_pac(current_auto: &Autoproxy, last_applied: Option<&(Sysproxy, Autoproxy)>) -> bool {
+    if !current_auto.enable {
+        return false;
+    }
+    match last_applied {
+        Some((_, applied_auto)) => !applied_auto.enable || !pac_url_matches(current_auto, applied_auto),
+        None => true,
+    }
+}
+
+async fn read_live_os_proxies() -> (Option<Sysproxy>, Option<Autoproxy>) {
+    tokio::task::spawn_blocking(|| {
+        let sys = match Sysproxy::get_system_proxy() {
+            Ok(proxy) => Some(proxy),
+            Err(error) => {
+                logging!(warn, Type::Core, "failed to read current global system proxy: {error}");
+                None
+            }
+        };
+        let auto = match Autoproxy::get_auto_proxy() {
+            Ok(proxy) => Some(proxy),
+            Err(error) => {
+                logging!(warn, Type::Core, "failed to read current PAC system proxy: {error}");
+                None
+            }
+        };
+        (sys, auto)
+    })
+    .await
+    .unwrap_or_else(|join_error| {
+        logging!(
+            warn,
+            Type::Core,
+            "failed to inspect live system proxy state: {join_error}"
+        );
+        (None, None)
+    })
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -186,12 +281,26 @@ fn skip_without_network_service(enabling: bool, outcome: sysproxy::Result<()>) -
     }
 }
 
-/// Force both proxy kinds off, in one blocking hop.
-async fn disable_all_proxies(sys: Sysproxy, auto: Autoproxy) -> Result<()> {
+async fn disable_selected_proxies(sys: Sysproxy, auto: Autoproxy, skip_global: bool, skip_pac: bool) -> Result<()> {
+    if skip_global && skip_pac {
+        return Ok(());
+    }
     tokio::task::spawn_blocking(move || {
         disable_both(
-            || skip_without_network_service(sys.enable, sys.set_system_proxy()).map(|_reached_os| ()),
-            || skip_without_network_service(auto.enable, auto.set_auto_proxy()).map(|_reached_os| ()),
+            || {
+                if skip_global {
+                    Ok(())
+                } else {
+                    skip_without_network_service(sys.enable, sys.set_system_proxy()).map(|_reached_os| ())
+                }
+            },
+            || {
+                if skip_pac {
+                    Ok(())
+                } else {
+                    skip_without_network_service(auto.enable, auto.set_auto_proxy()).map(|_reached_os| ())
+                }
+            },
         )
     })
     .await?
@@ -236,9 +345,16 @@ async fn current_os_proxy_state(sys: Sysproxy, auto: Autoproxy) -> OsProxyState 
         })
 }
 
+#[derive(Default)]
+struct ProxyState {
+    sys: Sysproxy,
+    auto: Autoproxy,
+    applied: Option<(Sysproxy, Autoproxy)>,
+}
+
 pub(crate) struct Sysopt {
-    // Owns the proxy target pair; every reader and writer goes through this lock.
-    proxy_state_lock: TokioMutex<(Sysproxy, Autoproxy)>,
+    // Owns the proxy target pair and last applied owner snapshot; every reader and writer goes through this lock.
+    proxy_state_lock: TokioMutex<ProxyState>,
     reset_sysproxy: AtomicBool,
     guard: TokioMutex<GuardMonitor>,
 }
@@ -246,7 +362,7 @@ pub(crate) struct Sysopt {
 impl Default for Sysopt {
     fn default() -> Self {
         Self {
-            proxy_state_lock: TokioMutex::new((Sysproxy::default(), Autoproxy::default())),
+            proxy_state_lock: TokioMutex::new(ProxyState::default()),
             reset_sysproxy: AtomicBool::new(false),
             guard: TokioMutex::new(GuardMonitor::new(GuardType::None, Duration::from_secs(30))),
         }
@@ -395,38 +511,38 @@ impl Sysopt {
             verge.enable_proxy_guard.unwrap_or_default(),
         );
 
-        let (sys, auto, guard_type) = {
-            let (sys, auto) = &mut *proxy_state;
-            sys.host = proxy_host.into();
-            sys.port = port;
-            sys.bypass = bypass.into();
-            auto.url = format!("http://{proxy_host}:{pac_port}/commands/pac");
+        let (sys, auto, guard_type, last_applied) = {
+            let state = &mut *proxy_state;
+            state.sys.host = proxy_host.into();
+            state.sys.port = port;
+            state.sys.bypass = bypass.into();
+            state.auto.url = format!("http://{proxy_host}:{pac_port}/commands/pac");
 
             // `enable_system_proxy` is the master switch.
-            // When disabled, force clear both global proxy and PAC at OS level.
+            // When disabled, clear our own global proxy and PAC at OS level without clobbering external owners.
             let guard_type = if !sys_enable {
-                sys.enable = false;
-                auto.enable = false;
+                state.sys.enable = false;
+                state.auto.enable = false;
                 GuardType::None
             } else if pac_enable {
-                sys.enable = false;
-                auto.enable = true;
+                state.sys.enable = false;
+                state.auto.enable = true;
                 if proxy_guard {
-                    GuardType::Autoproxy(auto.clone())
+                    GuardType::Autoproxy(state.auto.clone())
                 } else {
                     GuardType::None
                 }
             } else {
-                sys.enable = true;
-                auto.enable = false;
+                state.sys.enable = true;
+                state.auto.enable = false;
                 if proxy_guard {
-                    GuardType::Sysproxy(sys.clone())
+                    GuardType::Sysproxy(state.sys.clone())
                 } else {
                     GuardType::None
                 }
             };
 
-            (sys.clone(), auto.clone(), guard_type)
+            (state.sys.clone(), state.auto.clone(), guard_type, state.applied.clone())
         };
 
         let mut guard = self.guard.lock().await;
@@ -441,11 +557,71 @@ impl Sysopt {
             && drained
             && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
         {
+            proxy_state.applied = (sys.enable || auto.enable).then_some((sys, auto));
             guard.set_guard_type(guard_type);
             return Ok(());
         }
 
-        let apply_steps = proxy_apply_steps(sys.enable, auto.enable);
+        let (live_sys, live_auto) = if drained {
+            read_live_os_proxies().await
+        } else {
+            (None, None)
+        };
+
+        if sys.enable || auto.enable {
+            let default_sys = Sysproxy::default();
+            let default_auto = Autoproxy::default();
+            let current_sys = live_sys.as_ref().unwrap_or(&default_sys);
+            let current_auto = live_auto.as_ref().unwrap_or(&default_auto);
+            if let Some(current_proxy) =
+                external_sysproxy_owner(current_sys, current_auto, &sys, &auto, last_applied.as_ref())
+            {
+                logging!(
+                    warn,
+                    Type::Core,
+                    "Refusing to overwrite system proxy owned by another instance or application ({current_proxy})"
+                );
+                Self::recover_guard_after_failure(&mut guard, AuthoritativeState::Unchanged, guard_was_running);
+                return Err(SysproxyFailure::OwnerConflict { current_proxy }.into());
+            }
+        }
+
+        let skip_clear_global = !sys.enable
+            && live_sys
+                .as_ref()
+                .is_some_and(|current| should_skip_clear_global(current, last_applied.as_ref()));
+        let skip_clear_pac = !auto.enable
+            && live_auto
+                .as_ref()
+                .is_some_and(|current| should_skip_clear_pac(current, last_applied.as_ref()));
+        if skip_clear_global {
+            logging!(
+                warn,
+                Type::Core,
+                "Skipping global system proxy clear because another instance or application owns it"
+            );
+        }
+        if skip_clear_pac {
+            logging!(
+                warn,
+                Type::Core,
+                "Skipping PAC system proxy clear because another instance or application owns it"
+            );
+        }
+
+        let apply_steps = proxy_apply_steps(sys.enable, auto.enable)
+            .into_iter()
+            .filter(|step| match step {
+                ProxyApplyStep::Sysproxy => !skip_clear_global,
+                ProxyApplyStep::Autoproxy => !skip_clear_pac,
+            })
+            .collect::<Vec<_>>();
+
+        if apply_steps.is_empty() {
+            proxy_state.applied = None;
+            guard.set_guard_type(guard_type);
+            return Ok(());
+        }
 
         // Prepare the disabled state used to compensate a partial write.
         let compensation = {
@@ -454,6 +630,7 @@ impl Sysopt {
             off_auto.enable = false;
             (off_sys, off_auto)
         };
+        let next_applied = (sys.enable || auto.enable).then(|| (sys.clone(), auto.clone()));
 
         // Only a step that actually wrote is evidence the OS changed; a skipped one is not.
         let applied = tokio::task::spawn_blocking(move || {
@@ -474,6 +651,7 @@ impl Sysopt {
 
         let (earlier_step_completed, error) = match applied {
             Ok(Ok(())) => {
+                proxy_state.applied = next_applied;
                 guard.set_guard_type(guard_type);
                 return Ok(());
             }
@@ -488,7 +666,7 @@ impl Sysopt {
             error,
             earlier_step_completed,
             |state| Self::recover_guard_after_failure(&mut guard, state, guard_was_running),
-            || disable_all_proxies(compensation.0, compensation.1),
+            || disable_selected_proxies(compensation.0, compensation.1, skip_clear_global, skip_clear_pac),
         )
         .await)
     }
@@ -513,12 +691,12 @@ impl Sysopt {
         let guard = self.guard.lock().await;
         let drained = Self::drain_guard(&guard).await;
 
-        // 直接关闭所有代理
-        let (sys, auto) = {
-            let (sys, auto) = &mut *proxy_state;
-            sys.enable = false;
-            auto.enable = false;
-            (sys.clone(), auto.clone())
+        // 直接关闭所有由本实例接管的代理
+        let (sys, auto, last_applied) = {
+            let state = &mut *proxy_state;
+            state.sys.enable = false;
+            state.auto.enable = false;
+            (state.sys.clone(), state.auto.clone(), state.applied.clone())
         };
 
         // The match is trustworthy only after the guard drained.
@@ -526,15 +704,50 @@ impl Sysopt {
             && drained
             && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
         {
+            proxy_state.applied = None;
             return Ok(());
         }
 
-        disable_until_the_last_write_is_ours(
+        let (live_sys, live_auto) = if drained {
+            read_live_os_proxies().await
+        } else {
+            (None, None)
+        };
+        let skip_global = live_sys
+            .as_ref()
+            .is_some_and(|current| should_skip_clear_global(current, last_applied.as_ref()));
+        let skip_pac = live_auto
+            .as_ref()
+            .is_some_and(|current| should_skip_clear_pac(current, last_applied.as_ref()));
+        if skip_global {
+            logging!(
+                warn,
+                Type::Core,
+                "Skipping global system proxy reset because another instance or application owns it"
+            );
+        }
+        if skip_pac {
+            logging!(
+                warn,
+                Type::Core,
+                "Skipping PAC system proxy reset because another instance or application owns it"
+            );
+        }
+        if skip_global && skip_pac {
+            proxy_state.applied = None;
+            return Ok(());
+        }
+
+        let result = disable_until_the_last_write_is_ours(
             drained,
-            || disable_all_proxies(sys.clone(), auto.clone()),
+            || disable_selected_proxies(sys.clone(), auto.clone(), skip_global, skip_pac),
             || Self::drain_guard(&guard),
         )
-        .await
+        .await;
+        if result.is_ok() {
+            proxy_state.applied = None;
+        }
+        result
     }
 }
 
@@ -1047,5 +1260,58 @@ mod tests {
             proxy_apply_steps(false, false),
             [ProxyApplyStep::Sysproxy, ProxyApplyStep::Autoproxy]
         );
+    }
+
+    #[test]
+    fn detects_external_global_and_pac_proxy_owners() {
+        let ours_global = global_target(7898);
+        let other_global = global_target(7897);
+        let other_pac = Autoproxy {
+            url: "http://127.0.0.1:44444/commands/pac".to_owned(),
+            enable: true,
+        };
+
+        assert_eq!(
+            super::external_sysproxy_owner(&other_global, &pac_off(), &ours_global, &pac_off(), None).as_deref(),
+            Some("127.0.0.1:7897")
+        );
+        assert_eq!(
+            super::external_sysproxy_owner(&global_target(7898), &pac_off(), &ours_global, &pac_off(), None),
+            None
+        );
+        let last = (global_target(7897), pac_off());
+        assert_eq!(
+            super::external_sysproxy_owner(&other_global, &pac_off(), &ours_global, &pac_off(), Some(&last)),
+            None
+        );
+        assert_eq!(
+            super::external_sysproxy_owner(&Sysproxy::default(), &other_pac, &ours_global, &pac_off(), None).as_deref(),
+            Some("http://127.0.0.1:44444/commands/pac")
+        );
+    }
+
+    #[test]
+    fn skips_clearing_external_global_and_pac_proxies() {
+        let ours_global = global_target(7898);
+        let other_global = global_target(7897);
+        let ours_pac = Autoproxy {
+            url: "http://127.0.0.1:33333/commands/pac".to_owned(),
+            enable: true,
+        };
+        let other_pac = Autoproxy {
+            url: "http://127.0.0.1:44444/commands/pac".to_owned(),
+            enable: true,
+        };
+        let last = (ours_global.clone(), ours_pac.clone());
+
+        assert!(!super::should_skip_clear_global(&Sysproxy::default(), None));
+        assert!(super::should_skip_clear_global(&other_global, None));
+        assert!(super::should_skip_clear_global(&other_global, Some(&last)));
+        assert!(!super::should_skip_clear_global(&ours_global, Some(&last)));
+
+        assert!(!super::should_skip_clear_pac(&pac_off(), None));
+        assert!(super::should_skip_clear_pac(&other_pac, None));
+        assert!(super::should_skip_clear_pac(&other_pac, Some(&last)));
+        assert!(!super::should_skip_clear_pac(&ours_pac, Some(&last)));
     }
 }

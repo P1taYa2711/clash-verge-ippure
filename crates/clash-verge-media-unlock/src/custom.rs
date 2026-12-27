@@ -1,12 +1,12 @@
-use std::time::Duration;
+use std::time::Instant;
 
-use reqwest::{Client, StatusCode, Url};
+use reqwest::{Client, StatusCode, Url, header::HeaderMap};
 
-use crate::utils::classify_request_error;
-
-use super::UnlockItem;
-
-const CUSTOM_CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+use crate::types::{CheckDetails, ServiceCategory, ServiceCheckGoal, ServiceOutcome, TargetMeta, UnlockItem};
+use crate::utils::{
+    classify_common_status, default_timeout, details_with_http, elapsed_ms, fetch_bounded, is_geo_blocked_text,
+    is_login_page_body, is_login_redirect,
+};
 
 pub(crate) fn validate_custom_target(name: &str, url: &str) -> Result<(String, Url), String> {
     let trimmed_name = name.trim();
@@ -39,73 +39,119 @@ pub(crate) fn validate_custom_target(name: &str, url: &str) -> Result<(String, U
     Ok((trimmed_name.to_string(), parsed))
 }
 
-pub(crate) fn classify_custom_response(status: StatusCode, cf_mitigated: Option<&str>, body: &str) -> &'static str {
+pub(crate) fn classify_custom_response(
+    status: StatusCode,
+    headers: &HeaderMap,
+    body: &str,
+    login_redirect: bool,
+) -> (ServiceOutcome, &'static str, Option<u32>, Option<&'static str>) {
     let lower = body.to_ascii_lowercase();
 
-    if cf_mitigated.is_some_and(|val| val.eq_ignore_ascii_case("challenge"))
-        || (matches!(status, StatusCode::FORBIDDEN | StatusCode::SERVICE_UNAVAILABLE)
-            && [
-                "just a moment",
-                "attention required! | cloudflare",
-                "checking your browser",
-            ]
-            .iter()
-            .any(|marker| lower.contains(marker)))
-    {
-        return "Risky";
+    if let Some((outcome, detail, retry_after)) = classify_common_status(status, headers, &lower) {
+        return (outcome, detail, retry_after, None);
     }
 
-    if matches!(
-        status,
-        StatusCode::FORBIDDEN | StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS
-    ) {
-        return "No";
+    if is_geo_blocked_text(&lower) {
+        return (
+            ServiceOutcome::Restricted,
+            "Explicit regional restriction text detected",
+            None,
+            Some("Unsupported Country/Region"),
+        );
+    }
+
+    if login_redirect || is_login_page_body(status, &lower) {
+        return (
+            ServiceOutcome::LoginRequired,
+            "Target redirected to a login gate",
+            None,
+            None,
+        );
     }
 
     if status.is_success() || status.is_redirection() {
-        if [
-            "not available in your country",
-            "not available in your region",
-            "not available in your location",
-            "not available in your state",
-            "unsupported_country",
-        ]
-        .iter()
-        .any(|marker| lower.contains(marker))
-        {
-            return "Unsupported Country/Region";
-        }
-        return "Yes";
+        // Generic URL probes only prove web reachability, never feature availability.
+        return (
+            ServiceOutcome::WebReachable,
+            "Target webpage responded with HTTP 2xx (reachability only)",
+            None,
+            None,
+        );
     }
 
-    "Failed"
+    (
+        ServiceOutcome::ErrorNetwork,
+        "Target returned a non-success HTTP status",
+        None,
+        None,
+    )
 }
 
-pub async fn check_custom_unlock_item(client: &Client, name: &str, url: &str) -> Result<UnlockItem, String> {
+pub async fn check_custom_unlock_item_with_id(
+    client: &Client,
+    id: &str,
+    name: &str,
+    url: &str,
+) -> Result<UnlockItem, String> {
     let (trimmed_name, parsed_url) = validate_custom_target(name, url)?;
+    let target_id = if id.trim().is_empty() {
+        format!("custom:{}", trimmed_name.to_ascii_lowercase())
+    } else {
+        id.trim().to_string()
+    };
+    let meta = TargetMeta {
+        id: &target_id,
+        name: &trimmed_name,
+        category: ServiceCategory::Custom,
+        goal: ServiceCheckGoal::WebReachability,
+        scope: "Custom URL web reachability check",
+    };
 
+    let started = Instant::now();
     let check = async {
-        let response = match client.get(parsed_url).send().await {
-            Ok(response) => response,
-            Err(error) => {
-                let status = classify_request_error(&error, "Failed (Network Connection)");
-                return UnlockItem::checked(&trimmed_name, status, None);
+        let fetched = match fetch_bounded(client, parsed_url.as_str()).await {
+            Ok(fetched) => fetched,
+            Err((outcome, detail)) => {
+                return UnlockItem::finish(meta, outcome, details_with_http(started, None, None, detail, None));
             }
         };
 
-        let status = response.status();
-        let cf_mitigated = response
-            .headers()
-            .get("cf-mitigated")
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
-        let body = response.text().await.unwrap_or_default();
-
-        let result = classify_custom_response(status, cf_mitigated.as_deref(), &body);
-        UnlockItem::checked(&trimmed_name, result, None)
+        let (outcome, detail, retry_after, status_override) = classify_custom_response(
+            fetched.status,
+            &fetched.headers,
+            &fetched.body,
+            is_login_redirect(&fetched.final_url),
+        );
+        let detail_text = if fetched.truncated {
+            format!("{detail} (body truncated at 512 KiB)")
+        } else {
+            detail.to_string()
+        };
+        UnlockItem::finish(
+            meta,
+            outcome,
+            CheckDetails {
+                latency_ms: Some(elapsed_ms(started)),
+                evidence_detail: Some(detail_text),
+                retry_after_secs: retry_after,
+                http_status: Some(fetched.status.as_u16()),
+                status_override,
+                ..Default::default()
+            },
+        )
     };
 
-    Ok(tokio::time::timeout(CUSTOM_CHECK_TIMEOUT, check)
+    Ok(tokio::time::timeout(default_timeout(), check)
         .await
-        .unwrap_or_else(|_| UnlockItem::checked(&trimmed_name, "Failed", None)))
+        .unwrap_or_else(|_| {
+            UnlockItem::finish(
+                meta,
+                ServiceOutcome::ErrorTimeout,
+                details_with_http(started, None, None, "Custom check timed out (15s)", None),
+            )
+        }))
+}
+
+pub async fn check_custom_unlock_item(client: &Client, name: &str, url: &str) -> Result<UnlockItem, String> {
+    check_custom_unlock_item_with_id(client, "", name, url).await
 }

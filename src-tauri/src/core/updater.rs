@@ -141,11 +141,127 @@ impl SilentUpdater {
     }
 }
 
+pub const CLASH_3D_RELEASES_URL: &str = "https://github.com/P1taYa2711/clash-verge-ippure/releases";
+const UPSTREAM_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQyOEMyRjBCQkVGOUJEREYKUldUZnZmbStDeStNMHU5Mmo1N24xQXZwSVRYbXA2NUpzZE5oVzlqeS9Bc0t6RVV4MmtwVjBZaHgK";
+const BLOCKED_ENDPOINT_MARKERS: [&str; 3] = ["clash-verge-rev/clash-verge-rev", "update.hwdns.net", "gh-proxy.org"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AppDistributionKind {
+    Installed,
+    Portable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateDisabledReason {
+    PortableManualOnly,
+    ChannelNotConfigured,
+    UpstreamChannelBlocked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdatePolicy {
+    pub distribution: AppDistributionKind,
+    pub app_update_enabled: bool,
+    pub auto_check_allowed: bool,
+    pub disabled_reason: Option<AppUpdateDisabledReason>,
+    pub releases_url: String,
+}
+
+impl AppUpdatePolicy {
+    pub fn ensure_enabled(&self) -> Result<()> {
+        match self.disabled_reason {
+            None if self.app_update_enabled => Ok(()),
+            Some(AppUpdateDisabledReason::PortableManualOnly) => {
+                anyhow::bail!(
+                    "In-app updates are disabled for Clash 3D Portable. Please download a new portable archive manually from {}.",
+                    self.releases_url
+                )
+            }
+            Some(AppUpdateDisabledReason::UpstreamChannelBlocked) => {
+                anyhow::bail!(
+                    "Upstream Clash Verge Rev update endpoints and signing keys are blocked in Clash 3D. Please check {} manually.",
+                    self.releases_url
+                )
+            }
+            Some(AppUpdateDisabledReason::ChannelNotConfigured) | None => {
+                anyhow::bail!(
+                    "An independent signed Clash 3D update channel is not configured yet. Please check {} manually.",
+                    self.releases_url
+                )
+            }
+        }
+    }
+}
+
+pub fn evaluate_update_policy(is_portable: bool, pubkey: Option<&str>, endpoints: &[String]) -> AppUpdatePolicy {
+    if is_portable {
+        return AppUpdatePolicy {
+            distribution: AppDistributionKind::Portable,
+            app_update_enabled: false,
+            auto_check_allowed: false,
+            disabled_reason: Some(AppUpdateDisabledReason::PortableManualOnly),
+            releases_url: CLASH_3D_RELEASES_URL.to_owned(),
+        };
+    }
+
+    let trimmed_key = pubkey.map_or_default(str::trim);
+    let trimmed_endpoints: Vec<&str> = endpoints
+        .iter()
+        .map(|endpoint| endpoint.trim())
+        .filter(|endpoint| !endpoint.is_empty())
+        .collect();
+
+    if trimmed_key == UPSTREAM_PUBKEY
+        || trimmed_endpoints.iter().any(|endpoint| {
+            let lower = endpoint.to_ascii_lowercase();
+            BLOCKED_ENDPOINT_MARKERS.iter().any(|marker| lower.contains(marker))
+        })
+    {
+        return AppUpdatePolicy {
+            distribution: AppDistributionKind::Installed,
+            app_update_enabled: false,
+            auto_check_allowed: false,
+            disabled_reason: Some(AppUpdateDisabledReason::UpstreamChannelBlocked),
+            releases_url: CLASH_3D_RELEASES_URL.to_owned(),
+        };
+    }
+
+    if trimmed_key.is_empty()
+        || trimmed_endpoints.is_empty()
+        || trimmed_endpoints
+            .iter()
+            .any(|endpoint| !endpoint.starts_with("https://"))
+    {
+        return AppUpdatePolicy {
+            distribution: AppDistributionKind::Installed,
+            app_update_enabled: false,
+            auto_check_allowed: false,
+            disabled_reason: Some(AppUpdateDisabledReason::ChannelNotConfigured),
+            releases_url: CLASH_3D_RELEASES_URL.to_owned(),
+        };
+    }
+
+    AppUpdatePolicy {
+        distribution: AppDistributionKind::Installed,
+        app_update_enabled: true,
+        auto_check_allowed: true,
+        disabled_reason: None,
+        releases_url: CLASH_3D_RELEASES_URL.to_owned(),
+    }
+}
+
 pub fn is_build_to_stable(current: &str, remote: &str) -> bool {
     let Some((base, build)) = current.trim_start_matches('v').split_once('+') else {
         return false;
     };
     !build.is_empty() && !base.contains('-') && base == remote.trim_start_matches('v')
+}
+
+pub fn is_upgrade_version<V: Ord + std::fmt::Display>(current: &V, remote: &V) -> bool {
+    remote > current || is_build_to_stable(&current.to_string(), &remote.to_string())
 }
 
 /// Maps UI language to one of the three NSIS translations, defaulting to English.
@@ -176,7 +292,6 @@ pub enum DownloadEvent {
     Installing,
 }
 
-const MIRRORS: [&str; 2] = ["https://update.hwdns.net/", "https://gh-proxy.org/"];
 /// A source delivering less than this per window is dropped for the next one.
 const MIN_PROGRESS: u64 = 1024 * 1024;
 const PROGRESS_WINDOW: Duration = Duration::from_secs(30);
@@ -185,28 +300,13 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(not(target_os = "windows"))]
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// The manifest's URL, then the other mirror, then GitHub itself.
+/// Only download directly from the signed update manifest URL; never inject upstream mirrors.
 fn download_sources(url: &tauri::Url) -> Vec<tauri::Url> {
-    let origin = MIRRORS
-        .iter()
-        .find_map(|mirror| url.as_str().strip_prefix(mirror))
-        .unwrap_or(url.as_str());
-    let mut sources = vec![url.clone()];
-    if origin.starts_with("https://github.com/") {
-        let candidates = MIRRORS.iter().map(|mirror| format!("{mirror}{origin}"));
-        for candidate in candidates.chain([origin.to_owned()]) {
-            if let Ok(candidate) = tauri::Url::parse(&candidate)
-                && !sources.contains(&candidate)
-            {
-                sources.push(candidate);
-            }
-        }
-    }
-    sources
+    vec![url.clone()]
 }
 
-/// Tries every source with a throughput floor, then again stopping only on a stall, so a link
-/// that is slow everywhere still finishes.
+/// Tries the signed update URL with a throughput floor, then again stopping only on a stall, so a
+/// slow connection still finishes.
 async fn download(update: &Update, on_event: impl Fn(DownloadEvent) + Sync) -> Result<Vec<u8>> {
     let sources = download_sources(&update.download_url);
     let mut last_error = None;
@@ -263,9 +363,28 @@ async fn download_from(
 }
 
 impl SilentUpdater {
-    /// Checks the server; Windows receives `/LANG` to suppress the NSIS language dialog,
-    /// see `packages/windows/installer.nsi`.
+    pub fn policy(app_handle: &tauri::AppHandle) -> AppUpdatePolicy {
+        let updater_config = app_handle.config().plugins.0.get("updater");
+        let pubkey = updater_config
+            .and_then(|value| value.get("pubkey"))
+            .and_then(serde_json::Value::as_str);
+        let endpoints = updater_config
+            .and_then(|value| value.get("endpoints"))
+            .and_then(serde_json::Value::as_array)
+            .map_or_default(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            });
+        evaluate_update_policy(dirs::is_portable_mode(), pubkey, &endpoints)
+    }
+
+    /// Checks the configured Clash 3D server; Windows receives `/LANG` to suppress the NSIS
+    /// language dialog, see `packages/windows/installer.nsi`.
     async fn check(app_handle: &tauri::AppHandle) -> Result<Option<Update>> {
+        Self::policy(app_handle).ensure_enabled()?;
         let updater_builder = app_handle.updater_builder();
         #[cfg(target_os = "windows")]
         let updater_builder = {
@@ -298,6 +417,7 @@ impl SilentUpdater {
         version: &str,
         on_event: impl Fn(DownloadEvent) + Sync,
     ) -> Result<InstallUpdateOutcome> {
+        Self::policy(app_handle).ensure_enabled()?;
         let cancel = CancellationToken::new();
         {
             let mut slot = self.manual_cancel.lock();
@@ -364,10 +484,21 @@ impl SilentUpdater {
 
 impl SilentUpdater {
     async fn check_and_download(&self, app_handle: &tauri::AppHandle) -> Result<()> {
+        let policy = Self::policy(app_handle);
+        if !policy.auto_check_allowed {
+            logging!(
+                debug,
+                Type::System,
+                "Silent update skipped: app update policy disabled ({:?})",
+                policy.disabled_reason
+            );
+            return Ok(());
+        }
+
         // Registered before reading the switch, so `discard_pending` either cancels it or ran first.
         let cancel = CancellationToken::new();
         *self.background_cancel.lock() = Some(cancel.clone());
-        let auto_check = Config::verge().await.latest_arc().auto_check_update.unwrap_or(true);
+        let auto_check = Config::verge().await.latest_arc().auto_check_update.unwrap_or(false);
         if !auto_check {
             logging!(debug, Type::System, "Silent update skipped: auto_check_update is false");
             return Ok(());
@@ -419,7 +550,7 @@ impl SilentUpdater {
         // the deletion itself is idempotent, so it runs after the lock.
         let discard = {
             let _config_write = Config::lock_config_write().await;
-            cancel.is_cancelled() || !Config::verge().await.latest_arc().auto_check_update.unwrap_or(true)
+            cancel.is_cancelled() || !Config::verge().await.latest_arc().auto_check_update.unwrap_or(false)
         };
         if discard {
             logging!(
@@ -440,6 +571,17 @@ impl SilentUpdater {
     }
 
     pub async fn start_background_check(&self, app_handle: tauri::AppHandle) {
+        let policy = Self::policy(&app_handle);
+        if !policy.auto_check_allowed {
+            logging!(
+                info,
+                Type::System,
+                "Silent updater disabled by policy ({:?})",
+                policy.disabled_reason
+            );
+            return;
+        }
+
         // Permanent watcher: daily update cycles for the lifetime of the app.
         logging!(info, Type::System, "Silent updater: background task started");
 
@@ -456,8 +598,12 @@ impl SilentUpdater {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
-    use super::is_build_to_stable;
+    use super::{
+        AppDistributionKind, AppUpdateDisabledReason, CLASH_3D_RELEASES_URL, UPSTREAM_PUBKEY, download_sources,
+        evaluate_update_policy, is_build_to_stable, is_upgrade_version,
+    };
 
     #[test]
     fn is_build_to_stable_matches_build_metadata_to_the_same_base() {
@@ -465,5 +611,119 @@ mod tests {
         assert!(!is_build_to_stable("2.4.3+5", "2.4.4"));
         assert!(!is_build_to_stable("2.4.3", "2.4.3"));
         assert!(!is_build_to_stable("2.4.3-beta+5", "2.4.3"));
+    }
+
+    #[test]
+    fn portable_mode_always_disables_in_app_updates() {
+        let policy = evaluate_update_policy(
+            true,
+            Some("custom-signed-pubkey"),
+            &["https://github.com/P1taYa2711/clash-verge-ippure/releases/download/updater/update.json".to_owned()],
+        );
+        assert_eq!(policy.distribution, AppDistributionKind::Portable);
+        assert!(!policy.app_update_enabled);
+        assert!(!policy.auto_check_allowed);
+        assert_eq!(
+            policy.disabled_reason,
+            Some(AppUpdateDisabledReason::PortableManualOnly)
+        );
+        assert_eq!(policy.releases_url, CLASH_3D_RELEASES_URL);
+        assert!(policy.ensure_enabled().is_err());
+    }
+
+    #[test]
+    fn empty_or_missing_channel_disables_updates() {
+        let policy = evaluate_update_policy(false, Some(""), &[]);
+        assert_eq!(policy.distribution, AppDistributionKind::Installed);
+        assert!(!policy.app_update_enabled);
+        assert!(!policy.auto_check_allowed);
+        assert_eq!(
+            policy.disabled_reason,
+            Some(AppUpdateDisabledReason::ChannelNotConfigured)
+        );
+    }
+
+    #[test]
+    fn upstream_pubkey_or_endpoints_are_blocked() {
+        let by_key = evaluate_update_policy(
+            false,
+            Some(UPSTREAM_PUBKEY),
+            &["https://github.com/P1taYa2711/clash-verge-ippure/releases/download/updater/update.json".to_owned()],
+        );
+        assert_eq!(
+            by_key.disabled_reason,
+            Some(AppUpdateDisabledReason::UpstreamChannelBlocked)
+        );
+
+        for blocked in [
+            "https://github.com/clash-verge-rev/clash-verge-rev/releases/download/updater/update.json",
+            "https://update.hwdns.net/https://github.com/P1taYa2711/clash-verge-ippure/releases/latest/download/update.json",
+            "https://gh-proxy.org/https://github.com/P1taYa2711/clash-verge-ippure/releases/latest/download/update.json",
+        ] {
+            let policy = evaluate_update_policy(false, Some("clash-3d-pubkey"), &[blocked.to_owned()]);
+            assert!(!policy.app_update_enabled);
+            assert_eq!(
+                policy.disabled_reason,
+                Some(AppUpdateDisabledReason::UpstreamChannelBlocked)
+            );
+        }
+    }
+
+    #[test]
+    fn non_https_endpoint_is_rejected() {
+        let policy = evaluate_update_policy(
+            false,
+            Some("clash-3d-pubkey"),
+            &["http://updates.example.com/update.json".to_owned()],
+        );
+        assert!(!policy.app_update_enabled);
+        assert_eq!(
+            policy.disabled_reason,
+            Some(AppUpdateDisabledReason::ChannelNotConfigured)
+        );
+    }
+
+    #[test]
+    fn valid_independent_https_channel_enables_updates() {
+        let policy = evaluate_update_policy(
+            false,
+            Some("clash-3d-pubkey"),
+            &["https://github.com/P1taYa2711/clash-verge-ippure/releases/download/updater/update.json".to_owned()],
+        );
+        assert_eq!(policy.distribution, AppDistributionKind::Installed);
+        assert!(policy.app_update_enabled);
+        assert!(policy.auto_check_allowed);
+        assert_eq!(policy.disabled_reason, None);
+        assert!(policy.ensure_enabled().is_ok());
+    }
+
+    #[test]
+    fn version_comparator_rejects_downgrades_and_same_version() {
+        #[derive(Eq, PartialEq, Ord, PartialOrd)]
+        struct TestVersion(&'static str, (u32, u32, u32));
+        impl std::fmt::Display for TestVersion {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+        let v261 = TestVersion("2.6.1", (2, 6, 1));
+        let v260 = TestVersion("2.6.0", (2, 6, 0));
+        let v262 = TestVersion("2.6.2", (2, 6, 2));
+        let v261_build = TestVersion("2.6.1+build.1", (2, 6, 1));
+
+        assert!(!is_upgrade_version(&v261, &v260));
+        assert!(!is_upgrade_version(&v261, &v261));
+        assert!(is_upgrade_version(&v261, &v262));
+        assert!(is_upgrade_version(&v261_build, &v261));
+    }
+
+    #[test]
+    fn download_sources_never_adds_upstream_mirrors() {
+        let url = tauri::Url::parse(
+            "https://github.com/P1taYa2711/clash-verge-ippure/releases/download/v2.6.2/Clash.3D_2.6.2_x64-setup.exe",
+        )
+        .expect("parse URL");
+        let sources = download_sources(&url);
+        assert_eq!(sources, vec![url]);
     }
 }

@@ -5,6 +5,7 @@ import {
   takeCoreFallbackNotice,
   takeDiscardedKeysNotice,
   takeDnsOverrideNotice,
+  takeRuntimeConflictNotice,
   takeServiceFallbackNotice,
   takeServiceOwnerNotice,
   takeServiceRepairNotice,
@@ -247,6 +248,24 @@ const handlers: Record<
       'settings.modals.clashPort.messages.automaticFallbackFailed',
       { error: msg },
     ),
+  'runtime_conflict::detected': () => {
+    void takeRuntimeConflictNotice()
+      .then((detail) => {
+        if (detail) {
+          showNotice.warning(
+            'settings.feedback.notifications.runtimeConflict',
+            { detail },
+            0,
+          )
+        }
+      })
+      .catch((error) => {
+        console.error(
+          'Failed to read the pending runtime conflict notice',
+          error,
+        )
+      })
+  },
 }
 
 export const handleNoticeMessage = (

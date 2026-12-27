@@ -53,6 +53,8 @@ pub enum SysproxyFailure {
     CoreNotReady,
     /// A Windows system call refused the write, usually a transient RPC hiccup.
     SystemCallFailed,
+    /// Another instance or application already owns the OS system proxy setting.
+    OwnerConflict { current_proxy: String },
 }
 
 impl SysproxyFailure {
@@ -65,6 +67,7 @@ impl SysproxyFailure {
             Self::GuardStopped { .. } => "SYSPROXY_GUARD_STOPPED",
             Self::CoreNotReady => "SYSPROXY_CORE_NOT_READY",
             Self::SystemCallFailed => "SYSPROXY_SYSTEM_CALL_FAILED",
+            Self::OwnerConflict { .. } => "SYSPROXY_OWNER_CONFLICT",
         }
     }
 
@@ -89,6 +92,12 @@ impl std::fmt::Display for SysproxyFailure {
             }
             Self::CoreNotReady => f.write_str("the core is not ready, so the system proxy was not enabled"),
             Self::SystemCallFailed => f.write_str("a Windows system call failed while writing the system proxy"),
+            Self::OwnerConflict { current_proxy } => {
+                write!(
+                    f,
+                    "system proxy is currently in use by another instance or application ({current_proxy}); Clash 3D did not overwrite it"
+                )
+            }
         }
     }
 }

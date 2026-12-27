@@ -25,6 +25,7 @@ import {
   verifyRirCountryFromRipeStat,
   verifySupplementTargetIp,
 } from './ip-purity'
+import { watchProbe, type ProbeRoute } from './ip-route'
 
 export type {
   IpFieldBasis,
@@ -73,6 +74,7 @@ interface IpCheckDiagnostics {
 }
 
 export interface IpCheckResult extends IpInfo {
+  probeRoutes?: readonly (ProbeRoute | null)[]
   lastFetchTs: number
   /** Independent alternate address-family observation (e.g. IPv4 alongside IPv6). */
   alternateObservation: IpInfo | null
@@ -85,6 +87,7 @@ export interface IpCheckResult extends IpInfo {
 export interface GetIpInfoOptions {
   signal?: AbortSignal
   context?: IpCheckContextSummary | null
+  traceRoute?: boolean
   maxRequests?: number
   timeoutMs?: number
 }
@@ -168,6 +171,7 @@ class RequestBudget {
   readonly deadlineAt: number
   readonly maxRequests: number
   readonly signal?: AbortSignal
+  readonly probeRoutes: (ProbeRoute | null)[] = []
   usedRequests = 0
   timedOut = false
 
@@ -486,7 +490,7 @@ const resolveProxyBasicAuth = async (
 }
 
 type ProxyOption = {
-  all: string | { url: string; basicAuth: ProxyBasicAuth }
+  all: string | { url: string; basicAuth?: ProxyBasicAuth }
 }
 
 const resolveIpProxy = async (signal?: AbortSignal): Promise<ProxyOption> => {
@@ -529,7 +533,7 @@ const resolveIpProxy = async (signal?: AbortSignal): Promise<ProxyOption> => {
 
   const basicAuth = await resolveProxyBasicAuth(enabledAuthentication)
   return {
-    all: basicAuth ? { url: proxyUrl, basicAuth } : proxyUrl,
+    all: basicAuth ? { url: proxyUrl, basicAuth } : { url: proxyUrl },
   }
 }
 
@@ -539,6 +543,7 @@ const fetchJsonWithBudget = async (
   budget: RequestBudget,
   preferredTimeoutMs: number,
   maxRetries = 0,
+  trace = false,
 ): Promise<unknown> => {
   for (let attempt = 0; ; attempt++) {
     const remainingBeforeRequest = budget.consumeRequest()
@@ -560,10 +565,28 @@ const fetchJsonWithBudget = async (
       attemptController.abort()
     }, effectiveTimeout)
 
+    const localProxy =
+      trace && typeof proxy.all === 'string' ? new URL(proxy.all) : null
+    const tag =
+      localProxy && ['127.0.0.1', '[::1]'].includes(localProxy.hostname)
+        ? 'c3d-' + crypto.randomUUID()
+        : null
+    const stopWatching =
+      tag && localProxy
+        ? watchProbe(tag, url, localProxy.port, attemptController.signal)
+        : null
     try {
       const response = await fetch(url, {
         method: 'GET',
-        proxy,
+        proxy:
+          tag && localProxy
+            ? {
+                all: {
+                  url: localProxy.href,
+                  basicAuth: { username: tag, password: 'probe' },
+                },
+              }
+            : proxy,
         signal: attemptController.signal,
         connectTimeout: effectiveTimeout,
         headers: JSON_REQUEST_HEADERS,
@@ -602,7 +625,14 @@ const fetchJsonWithBudget = async (
       }
 
       try {
-        return await response.json()
+        const json: unknown = await response.json()
+        if (trace)
+          budget.probeRoutes.push(
+            response.url && new URL(response.url).host !== new URL(url).host
+              ? null
+              : (stopWatching?.() ?? null),
+          )
+        return json
       } catch {
         throw new Error(`Invalid JSON response from ${endpointLabel}`)
       }
@@ -650,6 +680,7 @@ const fetchJsonWithBudget = async (
 
       await abortableSleep(backoffMs, budget.signal)
     } finally {
+      stopWatching?.()
       clearTimeout(timeoutId)
       budget.signal?.removeEventListener('abort', onCallerAbort)
     }
@@ -871,6 +902,7 @@ const buildCheckResult = (
   context: IpCheckContextSummary | null,
 ): IpCheckResult => ({
   ...primary,
+  probeRoutes: budget.probeRoutes.slice(0, alternate ? 2 : 1),
   lastFetchTs: primary.observedAt,
   alternateObservation: alternate,
   observations: alternate ? [primary, alternate] : [primary],
@@ -922,6 +954,7 @@ export const getIpInfo = async (
         budget,
         8000,
         1,
+        options.traceRoute,
       )
       const parsed = parseIpPureResponse(data, meta)
       if (parsed) {
@@ -945,6 +978,7 @@ export const getIpInfo = async (
               budget,
               5000,
               0,
+              options.traceRoute,
             )) as Record<string, unknown>
             if (ipv4Raw && typeof ipv4Raw === 'object') {
               const ipv4Parsed = ipv4Service.parse(ipv4Raw, meta)
@@ -975,6 +1009,7 @@ export const getIpInfo = async (
   // 2. Secondary purity-capable HTTPS provider when IPPure failed outright.
   if (!primaryObservation && budget.canMakeRequest()) {
     try {
+      budget.probeRoutes.length = 0
       ipQueryAlreadyTried = true
       const raw = await fetchJsonWithBudget(
         `${IPQUERY_API_BASE}/?format=json`,
@@ -982,6 +1017,7 @@ export const getIpInfo = async (
         budget,
         5000,
         0,
+        options.traceRoute,
       )
       const parsed = parseIpQueryResponse(raw, meta)
       if (parsed) {
@@ -1005,12 +1041,14 @@ export const getIpInfo = async (
       const host = formatEndpointForError(service.url)
       debugLog(`Trying fallback GeoIP service: ${host}`)
       try {
+        budget.probeRoutes.length = 0
         const data = (await fetchJsonWithBudget(
           service.url,
           proxy,
           budget,
           5000,
           0,
+          options.traceRoute,
         )) as Record<string, unknown>
         const parsed =
           data && typeof data === 'object' ? service.parse(data, meta) : null

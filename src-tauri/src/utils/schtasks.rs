@@ -29,7 +29,16 @@ use winreg::{
 };
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "Clash Verge Auto Launch";
+const INSTALLED_RUN_VALUE: &str = "Clash 3D Auto Launch";
+const PORTABLE_RUN_VALUE: &str = "Clash 3D Portable Auto Launch";
+
+fn run_value_name() -> &'static str {
+    if crate::utils::dirs::is_portable_mode() {
+        PORTABLE_RUN_VALUE
+    } else {
+        INSTALLED_RUN_VALUE
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TaskMode {
@@ -38,10 +47,12 @@ enum TaskMode {
 }
 
 impl TaskMode {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::User => "Clash Verge",
-            Self::Admin => "Clash Verge (Admin)",
+    fn name(self) -> &'static str {
+        match (crate::utils::dirs::is_portable_mode(), self) {
+            (false, Self::User) => "Clash 3D",
+            (false, Self::Admin) => "Clash 3D (Admin)",
+            (true, Self::User) => "Clash 3D (Portable)",
+            (true, Self::Admin) => "Clash 3D (Portable Admin)",
         }
     }
 
@@ -70,9 +81,12 @@ fn get_startup_dir() -> Result<PathBuf> {
 }
 
 async fn cleanup_legacy_shortcuts() -> Result<()> {
+    if crate::utils::dirs::is_portable_mode() {
+        return Ok(());
+    }
     let startup_dir = get_startup_dir()?;
-    let old_shortcut = startup_dir.join("Clash-Verge.lnk");
-    let new_shortcut = startup_dir.join("Clash Verge.lnk");
+    let old_shortcut = startup_dir.join("Clash-3D.lnk");
+    let new_shortcut = startup_dir.join("Clash 3D.lnk");
 
     old_shortcut
         .remove_if_exists()
@@ -254,7 +268,7 @@ fn write_startup_entry(exe: &Path) -> Result<()> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
         .create_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
         .context("failed to open the current user's Run key for writing")?;
-    key.set_value(RUN_VALUE, &command)
+    key.set_value(run_value_name(), &command)
         .context("failed to write the per-user startup entry")
 }
 
@@ -262,7 +276,7 @@ fn startup_entry_for_removal() -> Result<Option<RegKey>> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let entry = hkcu
         .open_subkey_with_flags(RUN_KEY, KEY_QUERY_VALUE)
-        .and_then(|key| key.get_raw_value(RUN_VALUE));
+        .and_then(|key| key.get_raw_value(run_value_name()));
     match entry {
         Ok(_) => hkcu
             .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
@@ -275,7 +289,7 @@ fn startup_entry_for_removal() -> Result<Option<RegKey>> {
 
 fn remove_startup_entry(key: Option<RegKey>) -> Result<()> {
     if let Some(key) = key {
-        match key.delete_value(RUN_VALUE) {
+        match key.delete_value(run_value_name()) {
             Ok(()) => (),
             Err(error) if error.kind() == ErrorKind::NotFound => (),
             Err(error) => return Err(error).context("failed to remove the per-user startup entry"),
@@ -343,7 +357,7 @@ fn configure_auto_launch(enabled: bool, mode: TaskMode) -> Result<()> {
     let tasks = ScheduledTasks::connect()?;
     let admin_task = tasks.owner(TaskMode::Admin)?;
     if mode == TaskMode::User && admin_task == TaskOwner::CurrentUser {
-        bail!("run Clash Verge as administrator to manage its existing elevated auto-launch task");
+        bail!("run Clash 3D as administrator to manage its existing elevated auto-launch task");
     }
     let user_task = tasks.owner(TaskMode::User)?;
     if enabled {
@@ -369,7 +383,7 @@ pub async fn set_auto_launch(enabled: bool, is_admin: bool) -> Result<()> {
                 .downcast_ref::<WindowsError>()
                 .is_some_and(|error| error.code() == E_ACCESSDENIED)
         {
-            error.context("run Clash Verge as administrator to manage its scheduled auto-launch tasks")
+            error.context("run Clash 3D as administrator to manage its scheduled auto-launch tasks")
         } else {
             error
         }
@@ -380,6 +394,140 @@ pub async fn set_auto_launch(enabled: bool, is_admin: bool) -> Result<()> {
             warn,
             Type::Setup,
             "Failed to clean up legacy startup shortcuts: {error:#}"
+        );
+    }
+    Ok(())
+}
+
+fn read_portable_run_entry() -> Result<Option<String>> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let key = match hkcu.open_subkey_with_flags(RUN_KEY, KEY_QUERY_VALUE) {
+        Ok(key) => key,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).context("failed to inspect the portable startup entry"),
+    };
+    match key.get_value::<String, _>(PORTABLE_RUN_VALUE) {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).context("failed to read the portable startup entry"),
+    }
+}
+
+fn task_command_target(tasks: &ScheduledTasks, mode: TaskMode) -> Option<String> {
+    let task = unsafe { tasks.folder.GetTask(&BSTR::from(mode.name())) }.ok()?;
+    let mut xml = BSTR::new();
+    unsafe { task.Definition().ok()?.XmlText(&mut xml) }.ok()?;
+    let xml = String::try_from(&xml).ok()?;
+    crate::core::autostart::extract_command_from_task_xml(&xml)
+}
+
+pub fn inspect_portable_auto_launch() -> Result<crate::core::autostart::PortableAutoLaunchStatus> {
+    use crate::core::autostart::{
+        PortableAutoLaunchStatus, extract_executable_from_run_value, is_portable_autostart_target_stale,
+    };
+
+    let run_value = read_portable_run_entry()?;
+    let has_registry_entry = run_value.is_some();
+    let run_target = run_value.as_deref().and_then(extract_executable_from_run_value);
+
+    let (has_user_task, has_admin_task, task_target) = match ScheduledTasks::connect() {
+        Ok(tasks) => {
+            let user_owned = tasks.owner(TaskMode::User)? == TaskOwner::CurrentUser;
+            let admin_owned = tasks.owner(TaskMode::Admin)? == TaskOwner::CurrentUser;
+            let target = if admin_owned {
+                task_command_target(&tasks, TaskMode::Admin)
+            } else if user_owned {
+                task_command_target(&tasks, TaskMode::User)
+            } else {
+                None
+            };
+            (user_owned, admin_owned, target)
+        }
+        Err(error) => {
+            logging!(
+                warn,
+                Type::Setup,
+                "Unable to inspect portable auto-launch scheduled tasks: {error:#}"
+            );
+            (false, false, None)
+        }
+    };
+
+    let registered_target = task_target.or(run_target);
+    let stale_target = (has_registry_entry || has_user_task || has_admin_task)
+        && registered_target
+            .as_deref()
+            .is_some_and(|target| is_portable_autostart_target_stale(target, |path| Path::new(path).is_file()));
+
+    Ok(PortableAutoLaunchStatus {
+        is_portable: true,
+        has_registry_entry,
+        has_user_task,
+        has_admin_task,
+        stale_target,
+        registered_target,
+    })
+}
+
+pub fn cleanup_portable_auto_launch(is_admin: bool) -> Result<crate::core::autostart::PortableAutoLaunchCleanupReport> {
+    use crate::core::autostart::PortableAutoLaunchCleanupReport;
+
+    let mut report = PortableAutoLaunchCleanupReport::default();
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if read_portable_run_entry()?.is_some()
+        && let Ok(key) = hkcu.open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
+    {
+        match key.delete_value(PORTABLE_RUN_VALUE) {
+            Ok(()) => report.removed_registry_entries = report.removed_registry_entries.saturating_add(1),
+            Err(error) if error.kind() == ErrorKind::NotFound => (),
+            Err(error) => return Err(error).context("failed to remove the portable startup entry"),
+        }
+    }
+
+    let tasks = ScheduledTasks::connect()?;
+    if tasks.owner(TaskMode::User)? == TaskOwner::CurrentUser {
+        tasks.remove(TaskMode::User)?;
+        report.removed_scheduled_tasks = report.removed_scheduled_tasks.saturating_add(1);
+    }
+    if tasks.owner(TaskMode::Admin)? == TaskOwner::CurrentUser {
+        if is_admin {
+            tasks.remove(TaskMode::Admin)?;
+            report.removed_scheduled_tasks = report.removed_scheduled_tasks.saturating_add(1);
+        } else {
+            report.requires_admin_for_elevated_task = true;
+        }
+    }
+
+    Ok(report)
+}
+
+pub async fn cleanup_stale_portable_auto_launch_on_startup() -> Result<()> {
+    if !crate::utils::dirs::is_portable_mode() {
+        return Ok(());
+    }
+    let status = tokio::task::spawn_blocking(inspect_portable_auto_launch).await??;
+    if !status.stale_target {
+        return Ok(());
+    }
+    let is_admin = crate::APP_HANDLE
+        .get()
+        .is_some_and(tauri_plugin_clash_verge_sysinfo::is_current_app_handle_admin);
+    let report = tokio::task::spawn_blocking(move || cleanup_portable_auto_launch(is_admin)).await??;
+    if report.removed_registry_entries > 0 || report.removed_scheduled_tasks > 0 {
+        logging!(
+            info,
+            Type::Setup,
+            "Cleaned stale portable auto-launch residue (registry={}, tasks={})",
+            report.removed_registry_entries,
+            report.removed_scheduled_tasks
+        );
+    }
+    if report.requires_admin_for_elevated_task {
+        logging!(
+            warn,
+            Type::Setup,
+            "A stale elevated portable auto-launch task remains; run Clash 3D Portable as administrator to remove it"
         );
     }
     Ok(())

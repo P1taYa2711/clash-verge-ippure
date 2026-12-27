@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { Outlet, useNavigate } from 'react-router'
 
 import { BaseErrorBoundary } from '@/components/base'
+import { ConfigMigrationDialog } from '@/components/layout/config-migration-dialog'
 import { LayoutSidebar } from '@/components/layout/layout-sidebar'
 import { NoticeManager } from '@/components/layout/notice-manager'
 import { ServiceMigrationDialog } from '@/components/layout/service-migration-dialog'
@@ -15,6 +16,7 @@ import {
 } from '@/components/layout/window-controller'
 import { useI18n } from '@/hooks/use-i18n'
 import { useVerge } from '@/hooks/use-verge'
+import { useVisibility } from '@/hooks/use-visibility'
 import { useWindowDecorations } from '@/hooks/use-window'
 import { useEventBus } from '@/services/bus'
 import { handleNoticeMessage } from '@/services/notice-handlers'
@@ -70,6 +72,13 @@ const Layout = () => {
     [decorated],
   )
 
+  const visible = useVisibility()
+  useEffect(() => {
+    const root = document.documentElement
+    root.toggleAttribute('data-cv-hidden', !visible)
+    return () => root.removeAttribute('data-cv-hidden')
+  }, [visible])
+
   useLoadingOverlay(themeReady)
 
   const handleNotice = useCallback(
@@ -118,6 +127,7 @@ const Layout = () => {
       {/* 左侧底部窗口控制按钮 */}
       <NoticeManager position={verge?.notice_position} />
       <ServiceMigrationDialog />
+      <ConfigMigrationDialog />
       <SysproxyPrivilegeDialog />
       <Paper
         square

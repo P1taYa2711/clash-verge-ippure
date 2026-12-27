@@ -15,7 +15,10 @@ import {
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
-import { checkForUpdate as checkUpdate } from '@/services/update'
+import {
+  checkForUpdateWithPolicy,
+  getUpdateDisabledNoticeKey,
+} from '@/services/update'
 import { version } from '@root/package.json'
 
 import { BackupViewer } from './mods/backup-viewer'
@@ -46,14 +49,21 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
 
   const onCheckUpdate = async () => {
     try {
-      const info = await checkUpdate()
+      const outcome = await checkForUpdateWithPolicy()
+      if (outcome.status === 'disabled') {
+        showNotice.info(
+          getUpdateDisabledNoticeKey(outcome.policy.disabledReason),
+          5000,
+        )
+        return
+      }
       updateLastCheckTime()
-      if (!info?.available) {
+      if (!outcome.update?.available) {
         showNotice.success(
           'settings.components.verge.advanced.notifications.latestVersion',
         )
       } else {
-        updateRef.current?.open(info)
+        updateRef.current?.open(outcome.update)
       }
     } catch (err) {
       console.warn('update check failed:', err)

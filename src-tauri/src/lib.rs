@@ -53,8 +53,7 @@ mod app_init {
             .plugin(
                 tauri_plugin_updater::Builder::new()
                     .default_version_comparator(|current, release| {
-                        release.version > current
-                            || core::updater::is_build_to_stable(&current.to_string(), &release.version.to_string())
+                        core::updater::is_upgrade_version(&current, &release.version)
                     })
                     .build(),
             )
@@ -85,7 +84,7 @@ mod app_init {
     /// Setup deep link handling
     pub fn setup_deep_links(app: &tauri::App) {
         #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
-        {
+        if !crate::utils::dirs::is_portable_mode() {
             logging!(debug, Type::Setup, "注册深层链接...");
             let _ = app.deep_link().register_all();
         }
@@ -162,6 +161,11 @@ pub fn run() -> std::process::ExitCode {
     if utils::macos_launch_guard::enforce_before_initialization() == utils::macos_launch_guard::LaunchDisposition::Exit
     {
         return std::process::ExitCode::SUCCESS;
+    }
+
+    if let Err(error) = utils::dirs::verify_portable_home_dir_writable() {
+        utils::startup::report_error(&error);
+        return std::process::ExitCode::FAILURE;
     }
 
     // Runs before the singleton check, which is the first thing to open a file in that directory.

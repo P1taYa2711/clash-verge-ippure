@@ -288,6 +288,197 @@ fn macos_service_install_marker_exists() -> std::io::Result<bool> {
 }
 
 #[cfg(windows)]
+const SERVICE_OWNERSHIP_FILE: &str = ".service-ownership.json";
+
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct ServiceOwnershipRecord {
+    owner_app_id: String,
+    install_dir: String,
+    service_name: String,
+}
+
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServiceOwnership {
+    NotInstalled,
+    OwnedByThisApp,
+    ForeignOrUnknown,
+}
+
+#[cfg(any(windows, test))]
+fn normalize_windows_path_for_compare(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let unquoted = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split_once('"').map_or(rest, |(inner, _)| inner)
+    } else {
+        trimmed
+    };
+    let without_verbatim = unquoted
+        .strip_prefix(r"\\?\UNC\")
+        .map_or_else(|| unquoted.strip_prefix(r"\\?\").unwrap_or(unquoted), |unc| unc);
+    without_verbatim
+        .replace('/', "\\")
+        .to_ascii_lowercase()
+        .trim_end_matches('\\')
+        .to_owned()
+}
+
+#[cfg(any(windows, test))]
+fn is_shared_service_image_path(normalized_image: &str) -> bool {
+    normalized_image.ends_with(r"\clash-verge-service\bin\clash-verge-service.exe")
+}
+
+#[cfg(any(windows, test))]
+fn classify_windows_service_ownership(
+    registered_image: Option<&str>,
+    query_failed: bool,
+    current_install_dir: &str,
+    recorded_owner: Option<&ServiceOwnershipRecord>,
+    expected_app_id: &str,
+) -> ServiceOwnership {
+    if query_failed {
+        return ServiceOwnership::ForeignOrUnknown;
+    }
+    let Some(raw_image) = registered_image else {
+        return ServiceOwnership::NotInstalled;
+    };
+    let normalized_image = normalize_windows_path_for_compare(raw_image);
+    let normalized_install_dir = normalize_windows_path_for_compare(current_install_dir);
+    if normalized_image.is_empty() || normalized_install_dir.is_empty() {
+        return ServiceOwnership::ForeignOrUnknown;
+    }
+    if normalized_image.starts_with(&format!(r"{normalized_install_dir}\")) {
+        return ServiceOwnership::OwnedByThisApp;
+    }
+    if is_shared_service_image_path(&normalized_image) {
+        let matched_record = recorded_owner.is_some_and(|record| {
+            record.owner_app_id == expected_app_id
+                && record.service_name.eq_ignore_ascii_case("clash_verge_service")
+                && normalize_windows_path_for_compare(&record.install_dir) == normalized_install_dir
+        });
+        return if matched_record {
+            ServiceOwnership::OwnedByThisApp
+        } else {
+            ServiceOwnership::ForeignOrUnknown
+        };
+    }
+    ServiceOwnership::ForeignOrUnknown
+}
+
+#[cfg(windows)]
+fn current_install_dir() -> Result<PathBuf> {
+    let exe = std::env::current_exe().context("failed to resolve current executable path")?;
+    let parent = exe.parent().context("current executable has no parent directory")?;
+    Ok(dunce::canonicalize(parent).unwrap_or_else(|_| dunce::simplified(parent).to_path_buf()))
+}
+
+#[cfg(windows)]
+fn read_service_ownership_from_reg(root: winreg::HKEY, subkey: &str) -> Option<ServiceOwnershipRecord> {
+    use winreg::{
+        RegKey,
+        enums::{KEY_READ, KEY_WOW64_64KEY},
+    };
+    let key = RegKey::predef(root)
+        .open_subkey_with_flags(subkey, KEY_READ | KEY_WOW64_64KEY)
+        .ok()?;
+    let owner_app_id: String = key.get_value("ServiceOwner").ok()?;
+    let install_dir: String = key.get_value("ServiceInstallDir").ok()?;
+    if owner_app_id == dirs::APP_ID && !install_dir.trim().is_empty() {
+        Some(ServiceOwnershipRecord {
+            owner_app_id,
+            install_dir,
+            service_name: clash_verge_service_ipc::WINDOWS_SERVICE_NAME.to_owned(),
+        })
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn read_service_ownership_record() -> Option<ServiceOwnershipRecord> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    let subkey = format!(r"Software\{}", dirs::APP_ID);
+    if let Some(record) = read_service_ownership_from_reg(HKEY_LOCAL_MACHINE, &subkey) {
+        return Some(record);
+    }
+    if let Some(record) = read_service_ownership_from_reg(HKEY_CURRENT_USER, &subkey) {
+        return Some(record);
+    }
+    let path = dirs::app_home_dir().ok()?.join(SERVICE_OWNERSHIP_FILE);
+    let raw = std::fs::read_to_string(path).ok()?;
+    let record: ServiceOwnershipRecord = serde_json::from_str(&raw).ok()?;
+    (record.owner_app_id == dirs::APP_ID && !record.install_dir.trim().is_empty()).then_some(record)
+}
+
+#[cfg(windows)]
+fn write_service_ownership_record() {
+    use winreg::{
+        RegKey,
+        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE, KEY_WOW64_64KEY},
+    };
+
+    let Ok(install_dir) = current_install_dir() else {
+        logging!(
+            warn,
+            Type::Service,
+            "Unable to determine install dir to record service ownership"
+        );
+        return;
+    };
+    let install_dir_str = install_dir.to_string_lossy().into_owned();
+    let record = ServiceOwnershipRecord {
+        owner_app_id: dirs::APP_ID.to_owned(),
+        install_dir: install_dir_str.clone(),
+        service_name: clash_verge_service_ipc::WINDOWS_SERVICE_NAME.to_owned(),
+    };
+    if let Ok(app_home) = dirs::app_home_dir()
+        && let Ok(json) = serde_json::to_string_pretty(&record)
+    {
+        let _ = std::fs::create_dir_all(&app_home);
+        let target = app_home.join(SERVICE_OWNERSHIP_FILE);
+        let tmp = app_home.join(format!("{SERVICE_OWNERSHIP_FILE}.tmp"));
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &target);
+        }
+    }
+
+    let subkey = format!(r"Software\{}", dirs::APP_ID);
+    if let Ok((key, _)) =
+        RegKey::predef(HKEY_CURRENT_USER).create_subkey_with_flags(&subkey, KEY_SET_VALUE | KEY_WOW64_64KEY)
+    {
+        let _ = key.set_value("ServiceOwner", &dirs::APP_ID);
+        let _ = key.set_value("ServiceInstallDir", &install_dir_str);
+    }
+    if let Ok((key, _)) =
+        RegKey::predef(HKEY_LOCAL_MACHINE).create_subkey_with_flags(&subkey, KEY_SET_VALUE | KEY_WOW64_64KEY)
+    {
+        let _ = key.set_value("ServiceOwner", &dirs::APP_ID);
+        let _ = key.set_value("ServiceInstallDir", &install_dir_str);
+    }
+}
+
+#[cfg(windows)]
+fn clear_service_ownership_record() {
+    use winreg::{
+        RegKey,
+        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE, KEY_WOW64_64KEY},
+    };
+
+    if let Ok(app_home) = dirs::app_home_dir() {
+        let _ = std::fs::remove_file(app_home.join(SERVICE_OWNERSHIP_FILE));
+    }
+    let subkey = format!(r"Software\{}", dirs::APP_ID);
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        if let Ok(key) = RegKey::predef(root).open_subkey_with_flags(&subkey, KEY_SET_VALUE | KEY_WOW64_64KEY) {
+            let _ = key.delete_value("ServiceOwner");
+            let _ = key.delete_value("ServiceInstallDir");
+        }
+    }
+}
+
+#[cfg(windows)]
 fn open_registered_service() -> Result<Option<windows_service::service::Service>> {
     use windows_service::{
         Error as WindowsServiceError,
@@ -310,8 +501,81 @@ fn open_registered_service() -> Result<Option<windows_service::service::Service>
 }
 
 #[cfg(windows)]
+pub(crate) fn inspect_windows_service_ownership() -> ServiceOwnership {
+    let service = match open_registered_service() {
+        Ok(Some(service)) => service,
+        Ok(None) => return ServiceOwnership::NotInstalled,
+        Err(error) => {
+            logging!(
+                warn,
+                Type::Service,
+                "Unable to verify Windows service ownership; failing closed: {error:#}"
+            );
+            return ServiceOwnership::ForeignOrUnknown;
+        }
+    };
+    let config = match service.query_config() {
+        Ok(config) => config,
+        Err(error) => {
+            logging!(
+                warn,
+                Type::Service,
+                "Unable to read Windows service configuration; failing closed: {error:#}"
+            );
+            return ServiceOwnership::ForeignOrUnknown;
+        }
+    };
+    let install_dir = match current_install_dir() {
+        Ok(dir) => dir,
+        Err(error) => {
+            logging!(
+                warn,
+                Type::Service,
+                "Unable to resolve current Clash 3D install directory; failing closed: {error:#}"
+            );
+            return ServiceOwnership::ForeignOrUnknown;
+        }
+    };
+    let record = read_service_ownership_record();
+    classify_windows_service_ownership(
+        Some(&config.executable_path.to_string_lossy()),
+        false,
+        &install_dir.to_string_lossy(),
+        record.as_ref(),
+        dirs::APP_ID,
+    )
+}
+
+#[cfg(windows)]
+fn guard_windows_service_mutation(allow_when_not_installed: bool) -> Result<()> {
+    match inspect_windows_service_ownership() {
+        ServiceOwnership::OwnedByThisApp => Ok(()),
+        ServiceOwnership::NotInstalled if allow_when_not_installed => Ok(()),
+        ServiceOwnership::NotInstalled => {
+            bail!("Clash 3D does not own an installed clash_verge_service.")
+        }
+        ServiceOwnership::ForeignOrUnknown => {
+            bail!(
+                "An existing clash_verge_service belongs to another installation (such as Clash Verge Rev) or its ownership could not be verified. Refusing to modify or remove it to protect the other installation. Continue in Sidecar mode, or uninstall the other installation's service first."
+            )
+        }
+    }
+}
+
+#[cfg(windows)]
 pub(crate) fn trusted_service_evidence() -> Result<bool> {
-    Ok(open_registered_service()?.is_some())
+    match inspect_windows_service_ownership() {
+        ServiceOwnership::OwnedByThisApp => Ok(true),
+        ServiceOwnership::NotInstalled => Ok(false),
+        ServiceOwnership::ForeignOrUnknown => {
+            logging!(
+                warn,
+                Type::Service,
+                "Detected clash_verge_service owned by another installation or with unverifiable ownership; keeping Clash 3D isolated in Sidecar mode"
+            );
+            Ok(false)
+        }
+    }
 }
 
 /// Why IPC cannot succeed until the service is started again, if it cannot. A starting service,
@@ -322,6 +586,11 @@ pub(crate) fn service_stop_reason() -> Result<Option<&'static str>> {
 
     const ERROR_SERVICE_NEVER_STARTED: u32 = 1077;
     const NOT_RUNNING: &str = "the Windows service is not running";
+    if inspect_windows_service_ownership() != ServiceOwnership::OwnedByThisApp {
+        return Ok(Some(
+            "the Windows service does not belong to this Clash 3D installation",
+        ));
+    }
     let Some(service) = open_registered_service()? else {
         return Ok(Some(NOT_RUNNING));
     };
@@ -431,12 +700,15 @@ fn ensure_uninstall_success(status: &std::process::ExitStatus) -> Result<()> {
 #[cfg(target_os = "windows")]
 fn uninstall_service() -> Result<()> {
     logging!(info, Type::Service, "uninstall service");
+    guard_windows_service_mutation(false)?;
 
     let uninstall_path =
         uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall.exe")))?;
 
     let status = run_maybe_elevated(&uninstall_path, true)?;
-    ensure_uninstall_success(&status)
+    ensure_uninstall_success(&status)?;
+    clear_service_ownership_record();
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -514,6 +786,9 @@ fn uninstall_service() -> Result<()> {
 fn install_service() -> Result<()> {
     use crate::config::IVerge;
 
+    #[cfg(windows)]
+    guard_windows_service_mutation(true)?;
+
     let mut cores = Vec::new();
     for core in IVerge::VALID_CLASH_CORES {
         let path = dirs::clash_core_path(core)?;
@@ -525,7 +800,10 @@ fn install_service() -> Result<()> {
             });
         }
     }
-    invoke_service_install(&cores, false)
+    invoke_service_install(&cores, false)?;
+    #[cfg(windows)]
+    write_service_ownership_record();
+    Ok(())
 }
 
 fn invoke_service_install(cores: &[clash_verge_service_ipc::management::CoreSource], core_only: bool) -> Result<()> {
@@ -570,6 +848,9 @@ fn force_reinstall_service() -> Result<()> {
 /// command line, which no other local account can alter, so a file swapped on disk after this
 /// hash was computed is refused by the installer instead of published.
 pub fn stage_approved_core(core_path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    guard_windows_service_mutation(true)?;
+
     tokio::task::block_in_place(|| {
         invoke_service_install(
             &[clash_verge_service_ipc::management::CoreSource {
@@ -2434,5 +2715,75 @@ mod tests {
         assert!(!store.restore_sidecar_allowance());
         assert!(!store.state().sidecar_allowed);
         assert_eq!(status_of(&store), ServiceStatus::Ready);
+    }
+
+    #[test]
+    fn classifies_windows_service_ownership_fail_closed() {
+        use super::{ServiceOwnership, ServiceOwnershipRecord, classify_windows_service_ownership};
+
+        const APP_ID: &str = "io.github.p1taya2711.clash-3d";
+        const INSTALL_DIR: &str = r"C:\Program Files\Clash 3D";
+        const SHARED_IMAGE: &str = r#""C:\ProgramData\clash-verge-service\bin\clash-verge-service.exe""#;
+
+        let matching = ServiceOwnershipRecord {
+            owner_app_id: APP_ID.to_owned(),
+            install_dir: INSTALL_DIR.to_owned(),
+            service_name: "clash_verge_service".to_owned(),
+        };
+        let wrong_dir = ServiceOwnershipRecord {
+            owner_app_id: APP_ID.to_owned(),
+            install_dir: r"D:\Other\Clash 3D".to_owned(),
+            service_name: "clash_verge_service".to_owned(),
+        };
+        let wrong_app = ServiceOwnershipRecord {
+            owner_app_id: "io.github.clash-verge-rev.clash-verge-rev".to_owned(),
+            install_dir: INSTALL_DIR.to_owned(),
+            service_name: "clash_verge_service".to_owned(),
+        };
+
+        assert_eq!(
+            classify_windows_service_ownership(None, false, INSTALL_DIR, None, APP_ID),
+            ServiceOwnership::NotInstalled
+        );
+        assert_eq!(
+            classify_windows_service_ownership(Some(SHARED_IMAGE), true, INSTALL_DIR, Some(&matching), APP_ID),
+            ServiceOwnership::ForeignOrUnknown
+        );
+        assert_eq!(
+            classify_windows_service_ownership(
+                Some(r"C:\Program Files\Clash Verge\resources\clash-verge-service.exe"),
+                false,
+                INSTALL_DIR,
+                Some(&matching),
+                APP_ID
+            ),
+            ServiceOwnership::ForeignOrUnknown
+        );
+        assert_eq!(
+            classify_windows_service_ownership(Some(SHARED_IMAGE), false, INSTALL_DIR, None, APP_ID),
+            ServiceOwnership::ForeignOrUnknown
+        );
+        assert_eq!(
+            classify_windows_service_ownership(Some(SHARED_IMAGE), false, INSTALL_DIR, Some(&wrong_dir), APP_ID),
+            ServiceOwnership::ForeignOrUnknown
+        );
+        assert_eq!(
+            classify_windows_service_ownership(Some(SHARED_IMAGE), false, INSTALL_DIR, Some(&wrong_app), APP_ID),
+            ServiceOwnership::ForeignOrUnknown
+        );
+        assert_eq!(
+            classify_windows_service_ownership(
+                Some(r#""c:\program files\clash 3d\resources\clash-verge-service.exe" --flag"#),
+                false,
+                INSTALL_DIR,
+                None,
+                APP_ID
+            ),
+            ServiceOwnership::OwnedByThisApp
+        );
+        assert_eq!(
+            classify_windows_service_ownership(Some(SHARED_IMAGE), false, INSTALL_DIR, Some(&matching), APP_ID),
+            ServiceOwnership::OwnedByThisApp
+        );
     }
 }

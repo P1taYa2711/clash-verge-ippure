@@ -26,6 +26,7 @@ struct MixedPortFallback {
 }
 
 static PENDING_FALLBACK_NOTICE: Mutex<Option<MixedPortFallback>> = Mutex::new(None);
+static PENDING_RUNTIME_CONFLICTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STARTUP_CORE_BLOCK_REASON: Mutex<Option<String>> = Mutex::new(None);
 
 impl Config {
@@ -161,6 +162,88 @@ impl Config {
             );
         });
     }
+
+    pub(crate) async fn probe_and_notify_additional_listener_conflicts() {
+        let service_status = SERVICE_MANAGER.current().await;
+        if matches!(service_status, ServiceStatus::Ready) && owned_service_core_is_active().await {
+            return;
+        }
+        let Some(mapping) = Self::runtime().await.data_arc().config.clone() else {
+            return;
+        };
+        let conflicts = match AsyncHandler::spawn_blocking(move || {
+            crate::core::listener::probe_additional_runtime_listeners(&mapping)
+        })
+        .await
+        {
+            Ok(conflicts) => conflicts,
+            Err(error) => {
+                logging!(warn, Type::Setup, "Additional listener conflict probe failed: {error}");
+                return;
+            }
+        };
+        if conflicts.is_empty() {
+            return;
+        }
+        let lines = conflicts
+            .into_iter()
+            .map(|conflict| format!("{} ({}, {:?})", conflict.label, conflict.endpoint, conflict.transport))
+            .collect::<Vec<_>>()
+            .join(", ");
+        logging!(
+            warn,
+            Type::Setup,
+            "Startup listener conflict detected (existing instance settings were not overwritten): {lines}"
+        );
+        record_runtime_conflict(format!(
+            "Port conflict detected for: {lines}. Another instance may already be running; Clash 3D did not overwrite its settings."
+        ));
+    }
+}
+
+pub(crate) fn record_runtime_conflict(detail: String) {
+    let inserted = {
+        let mut pending = PENDING_RUNTIME_CONFLICTS.lock();
+        if pending.iter().any(|existing| existing == &detail) {
+            false
+        } else {
+            pending.push(detail);
+            true
+        }
+    };
+    if !inserted {
+        return;
+    }
+    if crate::utils::resolve::is_resolve_done() {
+        Handle::notice(NoticeStatus::RuntimeConflict, "");
+    } else {
+        AsyncHandler::spawn(|| async {
+            tokio::time::sleep(timing::STARTUP_ERROR_DELAY).await;
+            Handle::notice(NoticeStatus::RuntimeConflict, "");
+        });
+    }
+}
+
+pub(crate) fn take_runtime_conflict_notice() -> Option<String> {
+    let mut pending = PENDING_RUNTIME_CONFLICTS.lock();
+    if pending.is_empty() {
+        None
+    } else {
+        Some(pending.drain(..).collect::<Vec<_>>().join("\n"))
+    }
+}
+
+async fn owned_service_core_is_active() -> bool {
+    let Ok(credentials) = current_owner_credentials() else {
+        return false;
+    };
+    let Ok(response) = clash_verge_service_ipc::get_status(&credentials).await else {
+        return false;
+    };
+    response.code == 0
+        && response
+            .data
+            .is_some_and(|status| status.is_active && status.core_pid.is_some())
 }
 
 fn record_fallback(old_port: u16, new_port: u16) {

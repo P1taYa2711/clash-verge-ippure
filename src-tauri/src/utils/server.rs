@@ -120,6 +120,12 @@ async fn bind_primary_listener(preferred: Option<u16>) -> Result<tokio::net::Tcp
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+fn is_supported_deep_link_arg(arg: &str) -> bool {
+    let lower = arg.trim().to_ascii_lowercase();
+    lower.starts_with("clash:") || lower.starts_with("clash-verge:") || lower.starts_with("clash-3d:")
+}
+
 async fn notify_existing_instance(record: &InstanceRecord) -> bool {
     let client = match ClientBuilder::new()
         .no_proxy()
@@ -131,7 +137,7 @@ async fn notify_existing_instance(record: &InstanceRecord) -> bool {
     };
     #[cfg(not(target_os = "macos"))]
     let request = if let Some(arg) = std::env::args().nth(1).as_deref() {
-        if arg.starts_with("clash:") {
+        if is_supported_deep_link_arg(arg) {
             client
                 .get(format!("http://127.0.0.1:{}/commands/scheme", record.port))
                 .query(&[("param", arg)])
@@ -400,4 +406,27 @@ fn write_instance_record(path: &Path, record: &InstanceRecord) -> Result<()> {
     drop(file);
     std::fs::rename(&temporary, path).context("failed to replace singleton record")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod deep_link_tests {
+    use super::is_supported_deep_link_arg;
+
+    #[test]
+    fn forwards_supported_deep_link_schemes_case_insensitively() {
+        assert!(is_supported_deep_link_arg(
+            "clash-3d://install-config?url=https://example.invalid/sub"
+        ));
+        assert!(is_supported_deep_link_arg(
+            "Clash://install-config?url=https://example.invalid/sub"
+        ));
+        assert!(is_supported_deep_link_arg(
+            "clash-verge://install-config?url=https://example.invalid/sub"
+        ));
+        assert!(is_supported_deep_link_arg(
+            "  CLASH-3D://install-config?url=https://example.invalid/sub  "
+        ));
+        assert!(!is_supported_deep_link_arg("--minimized"));
+        assert!(!is_supported_deep_link_arg("https://example.invalid/clash-3d:"));
+    }
 }

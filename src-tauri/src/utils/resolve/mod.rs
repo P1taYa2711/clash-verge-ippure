@@ -61,6 +61,7 @@ async fn resolve_setup() {
     init_startup_script().await;
     init_service_manager().await;
     let config_initialized = init_verge_config_before_window().await;
+    crate::core::autostart::reconcile_portable_auto_launch_on_startup().await;
     init_window().await;
     feat::reconcile_startup_tun_availability().await;
     init_resources().await;

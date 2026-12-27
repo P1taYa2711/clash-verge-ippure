@@ -1,5 +1,5 @@
 import { fetch } from '@tauri-apps/plugin-http'
-import { getBaseConfig } from 'tauri-plugin-mihomo-api'
+import { getBaseConfig, getConnections } from 'tauri-plugin-mihomo-api'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -15,6 +15,7 @@ vi.mock('@tauri-apps/plugin-http', () => ({
 
 vi.mock('tauri-plugin-mihomo-api', () => ({
   getBaseConfig: vi.fn(),
+  getConnections: vi.fn(),
 }))
 
 vi.mock('@/services/cmds', () => ({
@@ -657,5 +658,58 @@ describe('getIpInfo A1 verification and budget guarantees', () => {
     expect(error.message).not.toContain('live-token-99')
     expect(error.message).not.toContain('203.0.113.55')
     expect(error.message).toContain('[redacted]')
+  })
+})
+
+it('matches a tagged local CONNECT, not other traffic to the same host', async () => {
+  vi.useFakeTimers()
+  vi.mocked(fetch).mockImplementation(async (_input, init) => {
+    const proxy = init?.proxy?.all
+    const username =
+      typeof proxy === 'object' ? proxy.basicAuth?.username : undefined
+    expect(username).toMatch(/^c3d-/)
+    const conn = (user: string | undefined) => ({
+      metadata: {
+        network: 'tcp',
+        sourceIP: '127.0.0.1',
+        inboundPort: '7897',
+        destinationPort: '443',
+        host: 'my.ippure.com',
+        inboundUser: user,
+      },
+      chains: [user === username ? 'node' : 'unrelated', 'Proxy'],
+      providerChains: ['', ''],
+    })
+    vi.mocked(getConnections).mockResolvedValue({
+      connections: [conn('other'), conn(username)],
+    } as unknown as Awaited<ReturnType<typeof getConnections>>)
+    await vi.advanceTimersByTimeAsync(60)
+    return mockJsonResponse({
+      ip: '192.0.2.8',
+      countryCode: 'US',
+      fraudScore: 20,
+      isResidential: false,
+    })
+  })
+  const result = await getIpInfo({ traceRoute: true, maxRequests: 1 })
+  expect(result.probeRoutes).toEqual([
+    { chains: ['node', 'Proxy'], provider: '' },
+  ])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('leaves configured proxy credentials intact, with no invented attribution', async () => {
+  vi.mocked(getBaseConfig).mockResolvedValue({
+    ...defaultBaseConfig,
+    authentication: ['local:fixture'],
+  } as Awaited<ReturnType<typeof getBaseConfig>>)
+  vi.mocked(fetch).mockResolvedValue(
+    mockJsonResponse({ ip: '192.0.2.8', countryCode: 'US', fraudScore: 20 }),
+  )
+  const result = await getIpInfo({ traceRoute: true, maxRequests: 1 })
+  expect(result.probeRoutes).toEqual([null])
+  expect(getConnections).not.toHaveBeenCalled()
+  expect(vi.mocked(fetch).mock.calls[0][1]?.proxy?.all).toMatchObject({
+    basicAuth: { username: 'local', password: 'fixture' },
   })
 })

@@ -37,6 +37,7 @@ export const LayoutItem = (props: Props) => {
     >
       <ListItemButton
         ref={sortable?.handleRef}
+        aria-current={match ? 'page' : undefined}
         selected={!!match}
         sx={({ palette }) => ({
           borderRadius: '10px',
@@ -52,11 +53,7 @@ export const LayoutItem = (props: Props) => {
           },
           '& .MuiListItemIcon-root': {
             minWidth: 20,
-            color: match
-              ? palette.mode === 'light'
-                ? '#248A3D'
-                : '#60A5FA'
-              : 'text.secondary',
+            color: match ? 'var(--cv-accent)' : 'text.secondary',
             '& svg': {
               fontSize: 19,
             },
@@ -66,7 +63,7 @@ export const LayoutItem = (props: Props) => {
             fontWeight: match ? 600 : 500,
             color: match
               ? palette.mode === 'light'
-                ? '#1E7A34'
+                ? 'var(--cv-accent)'
                 : '#FFFFFF'
               : 'text.secondary',
             letterSpacing: '-0.005em',

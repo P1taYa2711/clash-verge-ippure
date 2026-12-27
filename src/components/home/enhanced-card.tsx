@@ -16,6 +16,7 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
     {
       title,
       icon,
+      iconColor = 'primary',
       action,
       children,
       minHeight,
@@ -34,6 +35,7 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
 
     return (
       <Box
+        className="cv-surface cv-glint"
         sx={{
           height: '100%',
           display: 'flex',
@@ -70,7 +72,14 @@ export const EnhancedCard = forwardRef<HTMLElement, EnhancedCardProps>(
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: 'text.secondary',
+                color: (theme) =>
+                  theme.palette[iconColor][
+                    theme.palette.mode === 'dark' ? 'light' : 'main'
+                  ],
+                background: 'color-mix(in srgb, currentColor 10%, transparent)',
+                borderRadius: '9px',
+                width: 30,
+                height: 30,
                 flexShrink: 0,
                 '& svg': {
                   fontSize: 19,

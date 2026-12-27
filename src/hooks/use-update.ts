@@ -1,5 +1,6 @@
+import { getAppUpdatePolicy } from '@/services/cmds'
 import { fetchCacheData, setCacheData, useQuery } from '@/services/query-client'
-import { checkForUpdate } from '@/services/update'
+import { checkForUpdateWithPolicy } from '@/services/update'
 
 import { useVerge } from './use-verge'
 
@@ -23,12 +24,25 @@ export const useUpdate = (enabled: boolean = true) => {
   const { verge } = useVerge()
   const { auto_check_update } = verge || {}
 
-  const shouldCheck = enabled && auto_check_update !== false
+  const { data: updatePolicy } = useQuery({
+    queryKey: ['appUpdatePolicy'],
+    queryFn: getAppUpdatePolicy,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+
+  const shouldCheck =
+    enabled &&
+    Boolean(updatePolicy?.autoCheckAllowed) &&
+    auto_check_update === true
 
   const fetchUpdate = async () => {
-    const result = await checkForUpdate()
-    updateLastCheckTime()
-    return result
+    const outcome = await checkForUpdateWithPolicy()
+    if (outcome.status === 'checked') {
+      updateLastCheckTime()
+    }
+    return outcome.update
   }
 
   const { data: updateInfo, isFetching: isValidating } = useQuery({
@@ -56,6 +70,7 @@ export const useUpdate = (enabled: boolean = true) => {
 
   return {
     updateInfo,
+    updatePolicy,
     checkUpdate,
     loading: isValidating,
     lastCheckUpdate: lastCheckUpdate ?? null,

@@ -2,8 +2,11 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
 import debounce from '@/utils/debounce'
+import getSystem from '@/utils/get-system'
 
 import { WindowContext } from './window-context'
+
+const decorationKey = 'clash_3d_system_titlebar'
 
 export const WindowProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -71,11 +74,23 @@ export const WindowProvider: React.FC<{ children: React.ReactNode }> = ({
   const toggleDecorations = useCallback(async () => {
     const currentVal = await currentWindow.isDecorated()
     await currentWindow.setDecorations(!currentVal)
+    if (getSystem() === 'windows')
+      localStorage.setItem(decorationKey, String(!currentVal))
     setDecorated(!currentVal)
   }, [currentWindow])
 
   useEffect(() => {
-    refreshDecorated().catch(console.warn)
+    const initialize = async () => {
+      if (getSystem() === 'windows') {
+        const preferred = localStorage.getItem(decorationKey) === 'true'
+        if ((await currentWindow.isDecorated()) !== preferred)
+          await currentWindow.setDecorations(preferred)
+      }
+    }
+    void initialize()
+      .catch(console.warn)
+      .then(refreshDecorated)
+      .catch(console.warn)
     currentWindow.setMinimizable?.(true).catch(console.warn)
   }, [currentWindow, refreshDecorated])
 

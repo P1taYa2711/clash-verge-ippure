@@ -31,6 +31,7 @@ import { copyIconFile, getAppDir } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import getSystem from '@/utils/get-system'
+import { effectsEnabled, setEffectsEnabled } from '@/utils/motion'
 
 import { useSettingDialog } from '../settings-search-context'
 
@@ -62,6 +63,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
   const { verge, patchVerge, mutateVerge } = useVerge()
 
   const [open, setOpen] = useState(false)
+  const [effects, setEffects] = useState(effectsEnabled)
   const [commonIcon, setCommonIcon] = useState('')
   const [sysproxyIcon, setSysproxyIcon] = useState('')
   const [tunIcon, setTunIcon] = useState('')
@@ -153,6 +155,22 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
           >
             <Switch edge="end" />
           </GuardState>
+        </Item>
+
+        <Item data-setting-target="settings.components.verge.layout.fields.visualEffects">
+          <ListItemText
+            id="cv-effects-label"
+            primary={t('settings.components.verge.layout.fields.visualEffects')}
+          />
+          <Switch
+            edge="end"
+            slotProps={{ input: { 'aria-labelledby': 'cv-effects-label' } }}
+            checked={effects}
+            onChange={(_, checked) => {
+              setEffectsEnabled(checked)
+              setEffects(checked)
+            }}
+          />
         </Item>
 
         <Item data-setting-target="settings.components.verge.layout.fields.trafficGraph">

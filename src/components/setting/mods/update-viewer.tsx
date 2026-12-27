@@ -256,7 +256,10 @@ export function UpdateViewer({ ref }: { ref?: Ref<UpdateViewerRef> }) {
   const updateState = useUpdateState()
   const setUpdateState = useSetUpdateState()
 
-  const { updateInfo: detectedUpdate, checkUpdate } = useUpdate()
+  const { updateInfo: detectedUpdate, checkUpdate, updatePolicy } = useUpdate()
+  const releasesUrl =
+    updatePolicy?.releasesUrl ??
+    'https://github.com/P1taYa2711/clash-verge-ippure/releases'
   const [refreshedUpdate, setRefreshedUpdate] = useState<Update | null>()
   const updateInfo =
     refreshedUpdate === undefined ? detectedUpdate : refreshedUpdate
@@ -307,6 +310,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<UpdateViewerRef> }) {
   }, [activeLanguage, t, updateInfo])
 
   const onUpdate = useLockFn(async () => {
+    if (!updatePolicy?.appUpdateEnabled) return
     if (!updateInfo?.body) return
     if (updateState) return
     setUpdateState(true)
@@ -396,7 +400,9 @@ export function UpdateViewer({ ref }: { ref?: Ref<UpdateViewerRef> }) {
             sx={{ whiteSpace: 'nowrap' }}
             onClick={() => {
               openUrlWithNotice(
-                `https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v${updateInfo?.version}`,
+                updateInfo?.version
+                  ? `${releasesUrl}/tag/v${updateInfo.version}`
+                  : releasesUrl,
               )
             }}
           >

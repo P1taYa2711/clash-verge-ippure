@@ -4,7 +4,7 @@ import React, { ReactNode } from 'react'
 import { BaseErrorBoundary } from './base-error-boundary'
 
 interface Props {
-  title?: React.ReactNode // kept for API compatibility; active page is shown in the left sidebar
+  title?: React.ReactNode
   center?: React.ReactNode // optional centered toolbar control (e.g. segmented mode bar)
   header?: React.ReactNode // trailing actions on the right
   contentStyle?: React.CSSProperties
@@ -13,7 +13,7 @@ interface Props {
 }
 
 export const BasePage: React.FC<Props> = (props) => {
-  const { center, header, contentStyle, full, children } = props
+  const { title, center, header, contentStyle, full, children } = props
 
   return (
     <BaseErrorBoundary>
@@ -27,7 +27,11 @@ export const BasePage: React.FC<Props> = (props) => {
               flex: center ? '1 1 0' : '1 1 auto',
             }}
             data-tauri-drag-region="true"
-          />
+          >
+            <h1 className="cv-heading" data-tauri-drag-region="true">
+              {title}
+            </h1>
+          </Box>
 
           {center && (
             <Box
