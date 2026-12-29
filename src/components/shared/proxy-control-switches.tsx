@@ -10,15 +10,24 @@ import { useLockFn } from 'ahooks'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { type DialogRef, Switch, TooltipIcon } from '@/components/base'
+import {
+  BaseDialog,
+  type DialogRef,
+  Switch,
+  TooltipIcon,
+} from '@/components/base'
 import { SysproxyViewer } from '@/components/setting/mods/sysproxy-viewer'
 import { TunViewer } from '@/components/setting/mods/tun-viewer'
 import { useServiceUninstaller } from '@/hooks/use-service-uninstaller'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
 import { useSystemState } from '@/hooks/use-system-state'
+import { useAppUpdatePolicy } from '@/hooks/use-update'
 import { useVerge } from '@/hooks/use-verge'
+import { restartPortableForTun } from '@/services/cmds'
+import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
-import { requestService } from '@/services/service-request'
+import { requestTunAccess } from '@/services/service-request'
+import getSystem from '@/utils/get-system'
 
 interface ProxySwitchProps {
   label?: string
@@ -100,7 +109,12 @@ const SwitchRow = ({
     >
       <Box sx={{ display: 'flex', alignItems: 'center' }}>
         {active ? (
-          <PlayCircleOutlineRounded sx={{ color: theme.palette.mode === 'dark' ? '#3B82F6' : '#34C759', mr: 1 }} />
+          <PlayCircleOutlineRounded
+            sx={{
+              color: theme.palette.mode === 'dark' ? '#3B82F6' : '#34C759',
+              mr: 1,
+            }}
+          />
         ) : (
           <PauseCircleOutlineRounded sx={{ color: 'text.disabled', mr: 1 }} />
         )}
@@ -140,8 +154,31 @@ const ProxyControlSwitches = ({
   const { indicator: systemProxyIndicator, toggleSystemProxy } =
     useSystemProxyState()
   const { runState, isTunModeAvailable, isLoading } = useSystemState()
+  const { data: policy, isPending, refetch } = useAppUpdatePolicy()
+  const isPortable = policy?.distribution === 'portable'
+  const [restart, setRestart] = useState<'closed' | 'confirm' | 'pending'>(
+    'closed',
+  )
+  const tunBusy = isLoading || runState.opInFlight || restart !== 'closed'
+  const closeRestart = () => {
+    if (restart !== 'pending') setRestart('closed')
+  }
+  const confirmRestart = useLockFn(async () => {
+    if (restart !== 'confirm') return
+    setRestart('pending')
+    try {
+      const result = await mutate(restartPortableForTun, {
+        id: 'restart-portable-for-tun',
+      })
+      if (!result.value) setRestart('closed')
+    } catch {
+      // The mutation already reported the error. A cancelled UAC prompt resolves false.
+      setRestart('closed')
+    }
+  })
   // Offer to uninstall only a service that is actually there and working.
-  const isServiceInstallReady = runState.serviceUsable
+  const isServiceInstallReady =
+    policy?.distribution === 'installed' && runState.serviceUsable
 
   const sysproxyRef = useRef<DialogRef>(null)
   const tunRef = useRef<DialogRef>(null)
@@ -159,10 +196,17 @@ const ProxyControlSwitches = ({
 
   const handleTunToggle = async (value: boolean) => {
     if (value && !isTunModeAvailable) {
-      requestService({
-        reason: 'tunNeedsService',
-        restore: { enable_tun_mode: value },
-      })
+      // Missing distribution data must never default to installing a service.
+      const distribution =
+        policy?.distribution ?? (await refetch()).data?.distribution
+      const action = requestTunAccess(distribution, getSystem() === 'windows')
+      if (action === 'confirm-restart') setRestart('confirm')
+      if (action === 'manual') {
+        showNotice.info('settings.sections.proxyControl.tooltips.portableTun')
+      }
+      if (action === 'unknown') {
+        showNotice.error('shared.feedback.notifications.common.refreshFailed')
+      }
       return false
     }
     mutateVerge((prev) => ({ ...prev, enable_tun_mode: value }))
@@ -201,15 +245,18 @@ const ProxyControlSwitches = ({
           active={(enable_tun_mode && isTunModeAvailable) || false}
           infoTitle={t('settings.sections.proxyControl.tooltips.tunMode')}
           onInfoClick={() => tunRef.current?.open()}
+          disabled={tunBusy || (!isTunModeAvailable && isPending)}
           onToggle={handleTunToggle}
           onError={onError}
           highlight={(enable_tun_mode && isTunModeAvailable) || false}
           extraIcons={
             <>
-              {!isTunModeAvailable && (
+              {!tunBusy && !isTunModeAvailable && policy && (
                 <TooltipIcon
                   title={t(
-                    'settings.sections.proxyControl.tooltips.tunUnavailable',
+                    isPortable
+                      ? 'settings.sections.proxyControl.tooltips.portableTun'
+                      : 'settings.sections.proxyControl.tooltips.tunUnavailable',
                   )}
                   icon={WarningRounded}
                   sx={{ color: 'warning.main', ml: 1 }}
@@ -234,6 +281,21 @@ const ProxyControlSwitches = ({
 
       {isSystemProxyMode && <SysproxyViewer ref={sysproxyRef} />}
       {isTunMode && <TunViewer ref={tunRef} />}
+      {isTunMode && restart !== 'closed' && (
+        <BaseDialog
+          open
+          title={t('settings.sections.proxyControl.restart.title')}
+          okBtn={t('settings.sections.proxyControl.restart.confirm')}
+          cancelBtn={t('shared.actions.cancel')}
+          loading={restart === 'pending'}
+          disableCancel={restart === 'pending'}
+          onClose={closeRestart}
+          onCancel={closeRestart}
+          onOk={confirmRestart}
+        >
+          {t('settings.sections.proxyControl.restart.message')}
+        </BaseDialog>
+      )}
     </Box>
   )
 }

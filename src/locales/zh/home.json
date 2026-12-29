@@ -72,7 +72,7 @@
         "portableManualUpdate": "便携版仅手动更新"
       },
       "notifications": {
-        "portableServiceDisabled": "便携版已禁用系统服务模式，以避免影响已安装版本；如需 TUN 模式请以管理员身份运行便携版。"
+        "portableServiceDisabled": "便携版不支持安装系统服务。"
       }
     },
     "ipInfo": {
@@ -101,12 +101,12 @@
         "requestExit": "本次请求出口",
         "directExit": "直连出口",
         "globalExit": "全局出口 · {{node}}",
-        "ruleModeNote": "规则模式下不同域名可能走不同出口，此结果仅代表本次检测请求的出口。",
-        "uncertainChainNote": "当前代理链无法静态唯一确定，结果仅绑定本次检测上下文。"
+        "ruleModeNote": "按规则分流",
+        "uncertainChainNote": "仅本次请求"
       },
       "status": {
-        "exitChangedPending": "出口已变化，待检测",
-        "exitChangedDebouncing": "出口已变化，即将检测..."
+        "exitChangedPending": "待检测",
+        "exitChangedDebouncing": "准备检测…"
       },
       "moreInfo": {
         "title": "更多信息",
@@ -117,7 +117,7 @@
         "fallbackProvider": "基础 IP 检测",
         "scoreSection": "风险评分",
         "typeSection": "网络类型",
-        "registrationSection": "注册地与来源",
+        "registrationSection": "IP 来源",
         "dualStackTitle": "独立地址族观测"
       },
       "errors": {
@@ -130,24 +130,24 @@
       "purity": {
         "title": "IP 纯净度",
         "level": "纯净程度",
-        "scoreSummary": "换算纯净度 {{purity}}% · 风险分 {{risk}}",
-        "convertedHint": "应用换算（100 - 风险分），不同服务商量表未经校准",
+        "scoreSummary": "纯净度 {{purity}}% · 风险 {{risk}}",
+        "convertedHint": "100 − 风险分",
         "ipType": "类型",
         "ipSource": "来源",
         "residential": "住宅 IP",
         "datacenter": "机房 IP",
-        "nonDatacenter": "非机房（未确认住宅）",
+        "nonDatacenter": "非机房",
         "native": "原生 IP",
         "broadcast": "广播 IP",
-        "countryMismatch": "注册地与定位地不一致",
-        "unavailable": "纯净度检测暂不可用（已回退至基础 IP 检测）",
-        "basisLabel": "判定依据",
+        "countryMismatch": "注册地不符",
+        "unavailable": "暂无纯净度评分",
+        "basisLabel": "查看依据",
         "rawValue": "原始值",
         "scale": "量表",
-        "mismatchTitle": "已忽略不匹配的补充源",
+        "mismatchTitle": "已忽略的来源",
         "basis": {
-          "provider": "服务商返回",
-          "local_inferred": "本地推断",
+          "provider": "服务商",
+          "local_inferred": "推断",
           "unknown": "未知"
         },
         "mismatchReasons": {
@@ -175,30 +175,30 @@
         "copiedShort": "已复制",
         "copied": "脱敏报告已复制到剪贴板",
         "copyFailed": "复制脱敏报告失败",
-        "familyNotDetected": "未检测到（不推断系统不支持该协议）",
+        "familyNotDetected": "未检测到",
         "servicesTitle": "服务可用性",
         "selectTargetsLabel": "计分目标",
-        "servicesCounts": "{{available}} 项可用 · {{restricted}} 项受限 · {{unconfirmed}} 项未确认",
+        "servicesCounts": "可用 {{available}} · 受限 {{restricted}} · 未确认 {{unconfirmed}}",
         "webCounts": "网页可达 {{reachable}}/{{total}}",
         "retryFailed": "重试失败项 ({{count}})",
         "viewAllServices": "查看全部",
         "changesTitle": "最近变化",
-        "saveHistoryOptIn": "保存脱敏历史（最多 30 次 / 7 天）",
+        "saveHistoryOptIn": "本机脱敏历史 · 30 条 / 7 天，关闭清空",
         "clearHistory": "清空历史",
-        "noHistoryUnattributed": "当前出口无法归属到单一节点，暂不进行历史对比。",
-        "noHistoryInsufficient": "该节点暂无足够的可比历史记录，可开启历史记录以追踪变化。",
-        "noHistoryDiff": "最近两次可比记录之间无评分或服务变化。",
+        "noHistoryUnattributed": "无可比节点",
+        "noHistoryInsufficient": "暂无对比记录",
+        "noHistoryDiff": "暂无变化",
         "dnsTitle": "DNS 一致性",
         "dnsConsent": "同意检测",
         "dnsRun": "检测 DNS",
-        "dnsHint": "未检测。DNS 一致性仅在用户主动同意后执行；地区差异本身不足以判定 DNS 泄漏。",
         "dnsStatus": {
           "untested": "未检测",
           "checking": "检测中...",
           "observed": "已观测",
-          "error": "检测失败"
+          "error": "检测失败",
+          "unavailable": "暂不可用"
         },
-        "targetsDisclosure": "将访问：HTTPS IP 服务（最多 6 次 / 15s）、延迟测试地址（{{url}}）及已选功能服务。检测绝不会自动切换节点、全局模式、系统代理或 TUN。",
+        "targetsDisclosure": "访问 IP 检测源、{{url}} 和所选服务",
         "progressIp": "IP：{{status}}",
         "progressDelay": "延迟：{{count}}/{{target}}（{{status}}）",
         "progressServices": "服务：{{done}}/{{total}}",
@@ -278,11 +278,6 @@
         "rule": "规则",
         "global": "全局",
         "direct": "直连"
-      },
-      "descriptions": {
-        "rule": "基于预设规则智能判断流量走向，提供灵活的代理策略",
-        "global": "所有流量均通过代理服务器，适用于需要全局科学上网的场景",
-        "direct": "所有流量不经过代理节点，但经过 Clash 内核转发连接目标服务器，适用于需要通过内核进行分流的特定场景"
       }
     }
   }

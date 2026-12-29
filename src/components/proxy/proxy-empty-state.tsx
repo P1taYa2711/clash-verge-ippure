@@ -42,14 +42,6 @@ export const ProxyEmptyState = ({ reason }: Props) => {
         : reason === 'core-unavailable'
           ? t('proxies.page.empty.coreUnavailable.title')
           : t('proxies.page.empty.noProxyInfo.title')
-  const description =
-    reason === 'no-subscriptions'
-      ? t('proxies.page.empty.noSubscriptions.description')
-      : reason === 'inactive-subscription'
-        ? t('proxies.page.empty.inactiveSubscription.description')
-        : reason === 'core-unavailable'
-          ? t('proxies.page.empty.coreUnavailable.description')
-          : t('proxies.page.empty.noProxyInfo.description')
   const showProfiles =
     reason === 'no-subscriptions' ||
     reason === 'inactive-subscription' ||
@@ -74,7 +66,6 @@ export const ProxyEmptyState = ({ reason }: Props) => {
         sx={{ width: '100%', maxWidth: 640 }}
       >
         <AlertTitle>{title}</AlertTitle>
-        {description}
 
         <Stack
           direction="row"

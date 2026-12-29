@@ -307,6 +307,10 @@ export async function restartApp() {
   return commands.restartApp()
 }
 
+export async function restartPortableForTun() {
+  return commands.restartPortableForTun()
+}
+
 export async function installUpdate(
   version: string,
   onEvent: (event: DownloadEvent) => void,

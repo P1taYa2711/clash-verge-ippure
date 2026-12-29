@@ -18,6 +18,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_network_interfaces,
             cmd::get_system_hostname,
             cmd::restart_app,
+            cmd::restart_portable_for_tun,
             cmd::get_app_update_policy,
             cmd::get_legacy_migration_status,
             cmd::migrate_legacy_config,

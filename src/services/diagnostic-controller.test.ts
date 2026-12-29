@@ -1225,7 +1225,8 @@ describe('BCD-01 latency top-up, joint cancel, epoch invalidation, exit proof ma
     await diag.checkDnsConsistencyWithConsent(false)
     expect(diag.getSnapshot().dnsState.status).toBe('untested')
     await diag.checkDnsConsistencyWithConsent(true)
-    expect(diag.getSnapshot().dnsState.status).toBe('observed')
+    expect(diag.getSnapshot().dnsState.status).toBe('unavailable')
+    expect(diag.getSnapshot().dnsState.resolverSummary).toBeNull()
     expect(diag.getSnapshot().dnsState.note).toMatch(
       /does not prove a DNS leak/i,
     )

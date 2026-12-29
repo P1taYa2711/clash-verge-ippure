@@ -23,6 +23,8 @@ export const commands = {
     __TAURI_INVOKE<string[]>('get_network_interfaces'),
   getSystemHostname: () => __TAURI_INVOKE<string>('get_system_hostname'),
   restartApp: () => __TAURI_INVOKE<null>('restart_app'),
+  restartPortableForTun: () =>
+    __TAURI_INVOKE<boolean>('restart_portable_for_tun'),
   getAppUpdatePolicy: () =>
     __TAURI_INVOKE<AppUpdatePolicy_Serialize>('get_app_update_policy'),
   getLegacyMigrationStatus: () =>

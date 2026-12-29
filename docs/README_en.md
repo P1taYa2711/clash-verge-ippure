@@ -28,7 +28,9 @@ Have your own subscription URL or Mihomo configuration file ready.
 
 1. Open **Profiles**, import your configuration, and activate it.
 2. Open **Proxies**, check latency, and select a node.
-3. Enable **System Proxy** on **Home**. For apps that ignore the system proxy, install the system service and enable **TUN Mode**.
+3. Enable **System Proxy** on **Home**. To use **TUN Mode**, follow the steps for your edition.
+   - **Portable** — Turn on TUN, click **Restart and enable**, then approve the Windows prompt. Cancelling keeps your current session open.
+   - **Installed** — Install the system service in the app, then enable TUN.
 4. Refresh **IP Information** on **Home**, then open **Test** to check the services you use.
 
 ## Understand the results

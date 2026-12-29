@@ -28,7 +28,7 @@
         "uidMissing": "The test item identifier is missing",
         "saveFailed": "Failed to save test item"
       },
-      "persistenceHint": "Local storage: custom test names, icons, and URLs are saved only in your local verge.yaml file. Do not enter URLs containing passwords or private tokens."
+      "persistenceHint": "Saved locally in verge.yaml. Omit credentials from URLs."
     }
   },
   "statuses": {
@@ -61,7 +61,7 @@
         "title": "Add Test Target",
         "namePlaceholder": "e.g. GitHub",
         "urlPlaceholder": "e.g. https://github.com",
-        "persistenceHint": "Local storage: custom target URLs and latest results are saved only in this device's local app storage. Delete a target to remove it, or clear the app data directory to erase all saved items.",
+        "persistenceHint": "URLs and latest results stay on this device until you remove the target.",
         "errors": {
           "duplicateName": "A test target with this name already exists",
           "invalidUrl": "Enter a valid HTTP/HTTPS URL",
@@ -75,12 +75,11 @@
         "detectionFailedWithName": "Detection failed for {{name}}",
         "detectionTimeout": "Detection timeout or failed"
       },
-      "title": "Availability Center",
+      "title": "Service tests",
       "attribution": {
-        "confirmed": "Attributed · {{node}}",
-        "unattributed": "Current environment (not attributed to a single node)"
+        "confirmed": "Node · {{node}}",
+        "unattributed": "This request"
       },
-      "batchHint": "Max concurrency: {{concurrency}} · 15s/target · 60s/batch",
       "legacyPendingRetest": "Legacy · Retest required",
       "inScoreSet": "In Score",
       "rateLimitCooldown": "Rate-limit cooldown: {{seconds}}s",

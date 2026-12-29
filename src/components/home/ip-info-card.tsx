@@ -179,7 +179,7 @@ const IPInfoCardContainer = forwardRef<HTMLElement, IPInfoCardContainerProps>(
 )
 
 const formatAsn = (asn: number | null | undefined): string =>
-  asn !== null && asn !== undefined ? `AS${asn}` : 'N/A'
+  asn !== null && asn !== undefined ? `AS${asn}` : '—'
 
 const formatFamilyLabel = (family: IpInfo['family']): string =>
   family === 'ipv6' ? 'IPv6' : 'IPv4'
@@ -192,7 +192,7 @@ const formatCoordinates = (observation: IpInfo | null | undefined): string => {
   ) {
     return `${observation.longitude.toFixed(2)}, ${observation.latitude.toFixed(2)}`
   }
-  return 'N/A'
+  return ''
 }
 
 export const IpInfoCard = () => {
@@ -660,7 +660,7 @@ export const IpInfoCard = () => {
             <InfoItem
               label={t('home.components.ipInfo.labels.asn')}
               value={formatAsn(ipInfo.asn)}
-              fallback="N/A"
+              fallback="—"
             />
           </Box>
 
@@ -700,7 +700,7 @@ export const IpInfoCard = () => {
           </Box>
         </Box>
 
-        {/* Purity progress bar (app-converted 100 - riskScore and raw risk score above the bar) */}
+        {/* The raw provider score is available in the report. */}
         <Box
           sx={{
             mt: 1,
@@ -726,7 +726,6 @@ export const IpInfoCard = () => {
                   />
                   <Typography variant="caption" color="text.secondary">
                     {t('home.components.ipInfo.purity.title')}
-                    {purity.score.provider ? ` · ${purity.score.provider}` : ''}
                   </Typography>
                 </Box>
                 <Tooltip
@@ -743,10 +742,7 @@ export const IpInfoCard = () => {
                     sx={{ fontFamily: 'monospace', fontWeight: 500 }}
                   >
                     {hasScore
-                      ? t('home.components.ipInfo.purity.scoreSummary', {
-                          purity: purity.score.convertedPurityScore,
-                          risk: purity.score.riskScore,
-                        })
+                      ? `${purity.score.convertedPurityScore}%`
                       : unknownLabel}
                   </Typography>
                 </Tooltip>
@@ -869,7 +865,7 @@ export const IpInfoCard = () => {
               whiteSpace: 'nowrap',
             }}
           >
-            {`${ipInfo.country_code || 'N/A'}, ${coordinatesText}`}
+            {[ipInfo.country_code, coordinatesText].filter(Boolean).join(' · ')}
           </Typography>
         </Box>
       </Box>

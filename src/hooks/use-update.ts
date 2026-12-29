@@ -20,17 +20,19 @@ export const updateLastCheckTime = (timestamp?: number): number => {
   return now
 }
 
-export const useUpdate = (enabled: boolean = true) => {
-  const { verge } = useVerge()
-  const { auto_check_update } = verge || {}
-
-  const { data: updatePolicy } = useQuery({
+export const useAppUpdatePolicy = () =>
+  useQuery({
     queryKey: ['appUpdatePolicy'],
     queryFn: getAppUpdatePolicy,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
+
+export const useUpdate = (enabled: boolean = true) => {
+  const { verge } = useVerge()
+  const { auto_check_update } = verge || {}
+  const { data: updatePolicy } = useAppUpdatePolicy()
 
   const shouldCheck =
     enabled &&

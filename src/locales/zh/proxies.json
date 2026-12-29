@@ -46,20 +46,16 @@
       "noAvailableGroups": "暂无可用代理组",
       "noProxies": "暂无代理",
       "noSubscriptions": {
-        "title": "尚未导入订阅",
-        "description": "代理页没有可展示的内容。请先前往“订阅”页面导入并启用订阅。"
+        "title": "尚未导入订阅"
       },
       "inactiveSubscription": {
-        "title": "尚未激活订阅",
-        "description": "检测到已有订阅，但当前没有有效订阅被激活。请前往“订阅”页面选择并激活一个订阅。"
+        "title": "尚未激活订阅"
       },
       "coreUnavailable": {
-        "title": "内核暂不可用",
-        "description": "无法从内核获取代理信息。请尝试重启内核；若问题仍然存在，请打开日志目录检查内核日志。"
+        "title": "内核暂不可用"
       },
       "noProxyInfo": {
-        "title": "未获取到代理信息",
-        "description": "当前没有可展示的代理组或节点。请检查当前订阅是否包含有效的代理组和节点，或尝试重启内核并查看日志。"
+        "title": "未获取到代理信息"
       },
       "actions": {
         "openProfiles": "前往订阅",
@@ -87,7 +83,7 @@
       "exitNode": "出口"
     },
     "messages": {
-      "globalRouting": "全局出口由 GLOBAL 决定。按服务分流请切换到「规则」。",
+      "globalRouting": "全局出口由 GLOBAL 决定",
       "directMode": "直连模式"
     },
     "title": {
@@ -127,9 +123,9 @@
     }
   },
   "quality": {
-    "detailTitle": "节点质量依据 · {{name}}",
-    "weightsHint": "综合分 = round({{wL}}% × 延迟 + {{wP}}% × 纯净度 + {{wS}}% × 服务)。需满足：归属明确、近 3 次同地址有效延迟样本、同来源提供商纯净度分值、全部所选功能服务已确认，且在 15 分钟可比窗口内。",
-    "missingTitle": "无法生成总分的原因",
+    "detailTitle": "节点质量 · {{name}}",
+    "weightsHint": "延迟 {{wL}}% · 纯净度 {{wP}}% · 服务 {{wS}}%",
+    "missingTitle": "缺少数据",
     "actions": {
       "sortScore": "按质量排序",
       "favorite": "收藏/取消收藏",
@@ -149,7 +145,7 @@
     },
     "status": {
       "pending": "待测",
-      "noScore": "无总分",
+      "noScore": "暂无评分",
       "expired": "已过期",
       "unattributed": "无法归属",
       "unconfirmed": "未确认",
@@ -157,16 +153,16 @@
       "exitUnconfirmed": "出口未确认"
     },
     "missingReasons": {
-      "unattributed": "无法归属到单一节点",
-      "expired": "结果已过期（超过 15 分钟）",
-      "empty_target_set": "未选择功能服务目标",
+      "unattributed": "节点未确定",
+      "expired": "已超过 15 分钟",
+      "empty_target_set": "未选择服务",
       "missing_latency_samples": "有效延迟样本不足 3 次",
       "missing_latency_samples_count": "延迟样本 {{count}}/3",
-      "missing_purity_score": "当前地址族缺少提供商纯净度分值",
-      "missing_score_source": "缺少评分来源标识",
-      "unconfirmed_services": "存在未确认的所选功能服务",
+      "missing_purity_score": "暂无纯净度",
+      "missing_score_source": "评分来源未知",
+      "unconfirmed_services": "部分服务未确认",
       "service_exit_unconfirmed": "服务出口未确认",
-      "incomparable_baseline": "测试基准不一致（测速地址/目标/来源/量表）"
+      "incomparable_baseline": "测试条件不同"
     }
   }
 }

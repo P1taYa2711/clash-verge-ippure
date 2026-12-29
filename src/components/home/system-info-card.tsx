@@ -100,7 +100,12 @@ export const SystemInfoCard = () => {
 
   const handleRunningModeClick = useCallback(async () => {
     if (isSidecarMode) {
-      if (updatePolicy?.distribution === 'portable') {
+      const distribution = updatePolicy?.distribution
+      if (!distribution) {
+        showNotice.error('shared.feedback.notifications.common.refreshFailed')
+        return
+      }
+      if (distribution === 'portable') {
         showNotice.info(
           'home.components.systemInfo.notifications.portableServiceDisabled',
           5000,

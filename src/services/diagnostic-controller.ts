@@ -1410,7 +1410,7 @@ export const createDiagnosticController = (
         const res = await deps.dnsProbe()
         updateState({
           dnsState: {
-            status: 'observed',
+            status: res.resolverSummary?.trim() ? 'observed' : 'unavailable',
             consented: true,
             checkedAtMs: now(),
             exitCountryCode: exitCountry,
@@ -1423,7 +1423,7 @@ export const createDiagnosticController = (
       // Without an authoritative local resolver leak endpoint, record honestly without claiming leak/no-leak.
       updateState({
         dnsState: {
-          status: 'observed',
+          status: 'unavailable',
           consented: true,
           checkedAtMs: now(),
           exitCountryCode: exitCountry,

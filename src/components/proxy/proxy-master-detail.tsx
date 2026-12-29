@@ -872,7 +872,9 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
                         variant={
                           score?.total !== null && score ? 'filled' : 'outlined'
                         }
-                        label={scoreLabel}
+                        aria-label={`${t('proxies.quality.detailTitle', { name })} · ${scoreLabel}`}
+                        title={scoreLabel}
+                        label={!score ? '—' : scoreLabel}
                         sx={{
                           height: 22,
                           minWidth: 42,

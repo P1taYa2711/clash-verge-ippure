@@ -668,14 +668,6 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
       <Alert severity="info" sx={{ mb: 2 }}>
         {t('settings.modals.dns.dialog.profileScope')}
       </Alert>
-      <Typography
-        variant="body2"
-        color="warning.main"
-        sx={{ mb: 2, mt: 0, fontStyle: 'italic' }}
-      >
-        {t('settings.modals.dns.dialog.warning')}
-      </Typography>
-
       {visualization ? (
         <List>
           <Typography

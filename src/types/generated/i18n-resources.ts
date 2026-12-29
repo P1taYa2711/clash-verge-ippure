@@ -86,11 +86,6 @@ export interface TranslationResources {
           title: string
         }
         clashMode: {
-          descriptions: {
-            direct: string
-            global: string
-            rule: string
-          }
           errors: {
             communication: string
           }
@@ -230,12 +225,12 @@ export interface TranslationResources {
               skipped: string
             }
             dnsConsent: string
-            dnsHint: string
             dnsRun: string
             dnsStatus: {
               checking: string
               error: string
               observed: string
+              unavailable: string
               untested: string
             }
             dnsTitle: string
@@ -727,21 +722,17 @@ export interface TranslationResources {
             restartCore: string
           }
           coreUnavailable: {
-            description: string
             title: string
           }
           inactiveSubscription: {
-            description: string
             title: string
           }
           noAvailableGroups: string
           noProxies: string
           noProxyInfo: {
-            description: string
             title: string
           }
           noSubscriptions: {
-            description: string
             title: string
           }
         }
@@ -1225,7 +1216,6 @@ export interface TranslationResources {
           dialog: {
             profileScope: string
             title: string
-            warning: string
           }
           errors: {
             invalid: string
@@ -1625,7 +1615,13 @@ export interface TranslationResources {
             installedCoreNotOnService: string
             installedProxyRestored: string
           }
+          restart: {
+            confirm: string
+            message: string
+            title: string
+          }
           tooltips: {
+            portableTun: string
             systemProxy: string
             tunMode: string
             tunUnavailable: string
@@ -1910,7 +1906,6 @@ export interface TranslationResources {
             confirmed: string
             unattributed: string
           }
-          batchHint: string
           customModal: {
             categoryLabel: string
             editTitle: string

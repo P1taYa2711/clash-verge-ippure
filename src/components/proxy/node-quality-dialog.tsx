@@ -195,7 +195,7 @@ export const NodeQualityDialog = ({
               }}
             >
               <Typography variant="caption" color="text.secondary">
-                {t('proxies.quality.metrics.latency')} (L)
+                {t('proxies.quality.metrics.latency')}
               </Typography>
               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                 {formatSubScore(score?.latencyScore ?? null)}
@@ -220,7 +220,7 @@ export const NodeQualityDialog = ({
               }}
             >
               <Typography variant="caption" color="text.secondary">
-                {t('proxies.quality.metrics.purity')} (P)
+                {t('proxies.quality.metrics.purity')}
               </Typography>
               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                 {formatSubScore(score?.purityScore ?? null)}
@@ -243,7 +243,7 @@ export const NodeQualityDialog = ({
               }}
             >
               <Typography variant="caption" color="text.secondary">
-                {t('proxies.quality.metrics.services')} (S)
+                {t('proxies.quality.metrics.services')}
               </Typography>
               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                 {formatSubScore(score?.serviceScore ?? null)}

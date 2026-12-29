@@ -46,20 +46,16 @@
       "noAvailableGroups": "No proxy groups are available",
       "noProxies": "No proxies",
       "noSubscriptions": {
-        "title": "No subscription imported",
-        "description": "There is nothing to display on the Proxies page. Go to Profiles to import and activate a subscription."
+        "title": "No subscription imported"
       },
       "inactiveSubscription": {
-        "title": "No active subscription",
-        "description": "Subscriptions were found, but none is currently active. Go to Profiles and select one to activate."
+        "title": "No active subscription"
       },
       "coreUnavailable": {
-        "title": "Core temporarily unavailable",
-        "description": "Proxy information could not be retrieved from the core. Try restarting the core. If the problem persists, open the logs folder and check the core logs."
+        "title": "Core temporarily unavailable"
       },
       "noProxyInfo": {
-        "title": "No proxy information available",
-        "description": "There are no proxy groups or nodes to display. Check that the active subscription contains valid proxy groups and nodes, or restart the core and review the logs."
+        "title": "No proxy information available"
       },
       "actions": {
         "openProfiles": "Go to Profiles",
@@ -87,7 +83,7 @@
       "exitNode": "Exit"
     },
     "messages": {
-      "globalRouting": "GLOBAL controls the exit. Switch to Rule mode for service-based routing.",
+      "globalRouting": "GLOBAL controls routing",
       "directMode": "Direct Mode"
     },
     "title": {
@@ -127,9 +123,9 @@
     }
   },
   "quality": {
-    "detailTitle": "Node Quality · {{name}}",
-    "weightsHint": "Composite = round({{wL}}% × Latency + {{wP}}% × Purity + {{wS}}% × Services). Requires confirmed attribution, 3 valid latency samples, provider score, and all selected functional services confirmed within 15 minutes.",
-    "missingTitle": "Why composite score is unavailable",
+    "detailTitle": "Quality · {{name}}",
+    "weightsHint": "Latency {{wL}}% · Purity {{wP}}% · Services {{wS}}%",
+    "missingTitle": "Score details",
     "actions": {
       "sortScore": "Sort by quality",
       "favorite": "Toggle favorite",
@@ -157,16 +153,16 @@
       "exitUnconfirmed": "Exit unconfirmed"
     },
     "missingReasons": {
-      "unattributed": "Not attributable to a single node",
-      "expired": "Observation expired (>15m)",
-      "empty_target_set": "No functional services selected",
+      "unattributed": "Node unknown",
+      "expired": "Older than 15 min",
+      "empty_target_set": "No services selected",
       "missing_latency_samples": "Fewer than 3 valid latency samples",
       "missing_latency_samples_count": "Latency samples {{count}}/3",
-      "missing_purity_score": "Missing provider purity score for this IP family",
-      "missing_score_source": "Missing score source metadata",
-      "unconfirmed_services": "Some selected services are unconfirmed",
+      "missing_purity_score": "Purity unavailable",
+      "missing_score_source": "Unknown score source",
+      "unconfirmed_services": "Services pending",
       "service_exit_unconfirmed": "Service exit unconfirmed",
-      "incomparable_baseline": "Baseline mismatch (URL/targets/provider/scale)"
+      "incomparable_baseline": "Test conditions differ"
     }
   }
 }

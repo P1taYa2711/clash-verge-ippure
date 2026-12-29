@@ -63,6 +63,17 @@ pub async fn restart_app() -> CmdResult<()> {
 
 #[tauri::command]
 #[specta::specta]
+pub async fn restart_portable_for_tun() -> CmdResult<bool> {
+    #[cfg(windows)]
+    {
+        feat::restart_portable_for_tun().await.stringify_err()
+    }
+    #[cfg(not(windows))]
+    Err("Portable TUN restart requires Windows".into())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn get_app_update_policy(app_handle: AppHandle) -> AppUpdatePolicy {
     SilentUpdater::policy(&app_handle)
 }

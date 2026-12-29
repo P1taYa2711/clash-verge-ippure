@@ -45,12 +45,12 @@ pub(crate) fn resolve_setup_sync() {
     });
 }
 
-pub(crate) fn resolve_setup_async() {
-    AsyncHandler::spawn(resolve_setup);
+pub(crate) fn resolve_setup_async(resume_tun: bool) {
+    AsyncHandler::spawn(move || resolve_setup(resume_tun));
 }
 
 #[tracing::instrument(skip_all, level = "info")]
-async fn resolve_setup() {
+async fn resolve_setup(resume_tun: bool) {
     logging!(info, Type::ClashVergeRev, "Version: {}", env!("CARGO_PKG_VERSION"));
 
     // Migrate before windows or timers can change the loaded config.
@@ -62,7 +62,7 @@ async fn resolve_setup() {
     init_service_manager().await;
     let config_initialized = init_verge_config_before_window().await;
     crate::core::autostart::reconcile_portable_auto_launch_on_startup().await;
-    init_window().await;
+    init_window(resume_tun).await;
     feat::reconcile_startup_tun_availability().await;
     init_resources().await;
     if let Err(e) = init::init_dns_config().await {
@@ -77,8 +77,10 @@ async fn resolve_setup() {
     #[cfg(target_os = "macos")]
     crate::core::network_watch::start();
 
-    let core_init = AsyncHandler::spawn(|| async {
-        init_core_manager().await;
+    let core_init = AsyncHandler::spawn(move || async move {
+        if init_core_manager().await && resume_tun {
+            feat::resume_portable_tun().await;
+        }
     });
 
     init_silent_updater();
@@ -217,9 +219,9 @@ async fn refresh_tray_menu() {
     logging_error!(Type::Setup, Tray::global().update_part().await);
 }
 
-async fn init_window() {
+async fn init_window(resume_tun: bool) {
     let is_silent_start = Config::verge().await.data_arc().enable_silent_start.unwrap_or(false);
-    WindowManager::create_window(!is_silent_start).await;
+    WindowManager::create_window(resume_tun || !is_silent_start).await;
 }
 
 #[cfg(target_os = "macos")]

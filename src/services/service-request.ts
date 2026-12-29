@@ -1,3 +1,5 @@
+import type { AppDistributionKind } from './bindings'
+
 /** Why a privileged service is needed. */
 export type ServiceRequestReason =
   | 'sysproxyRefused'
@@ -40,3 +42,17 @@ export const subscribeServiceRequest = (subscriber: Subscriber) => {
 }
 
 export const getServiceRequest = () => request
+
+/** Only an installed copy may ask to install the service. */
+export const requestTunAccess = (
+  distribution: AppDistributionKind | undefined,
+  windows: boolean,
+) => {
+  if (distribution === 'portable') return windows ? 'confirm-restart' : 'manual'
+  if (distribution !== 'installed') return 'unknown'
+  requestService({
+    reason: 'tunNeedsService',
+    restore: { enable_tun_mode: true },
+  })
+  return 'service'
+}

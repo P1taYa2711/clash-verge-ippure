@@ -540,11 +540,6 @@ const UnlockPage = () => {
                     : t('tests.unlock.page.attribution.unattributed')
                 }
               />
-              <Typography variant="caption" color="text.secondary">
-                {t('tests.unlock.page.batchHint', {
-                  concurrency: 3,
-                })}
-              </Typography>
             </Box>
 
             <Box
@@ -859,8 +854,9 @@ const UnlockPage = () => {
                           />
                         )}
                         {obs &&
-                          outcome !== 'pending' &&
-                          outcome !== 'cancelled' && (
+                          (outcome === 'available' ||
+                            outcome === 'restricted' ||
+                            outcome === 'web_reachable') && (
                             <Chip
                               size="small"
                               variant="outlined"

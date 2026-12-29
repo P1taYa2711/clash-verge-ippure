@@ -21,12 +21,12 @@
       }
     },
     "serviceMigration": {
-      "locationRefusedMessage": "系统服务的安装路径或目录权限未通过安全检查，无法启动内核。请重新安装服务以恢复服务文件和权限，随后重试。Windows 可能会请求管理员授权。",
-      "notAutoStartedMessage": "Clash 3D 系统服务的启动类型已被改为手动或禁用（常见于优化软件的开机加速功能），开机后不会自动运行，本次已改用 Sidecar。请重新安装服务以恢复自动启动。Windows 可能会请求管理员授权。",
+      "locationRefusedMessage": "服务路径或权限异常，请重新安装服务。",
+      "notAutoStartedMessage": "系统服务未自动启动，当前使用 Sidecar。重新安装可恢复自启。",
       "title": "需要更新系统服务",
-      "message": "Clash 3D 系统服务版本与当前应用要求不符。请选择「重新安装服务」卸载现有服务并安装所需版本，也可以仅在本次会话继续使用 Sidecar。",
+      "message": "服务版本不兼容。请重新安装，或本次使用 Sidecar。",
       "checkingMessage": "正在确认系统服务状态及当前运行模式，请稍候……",
-      "unavailableMessage": "所需的 Clash 3D 系统服务当前不可用。你可以安装或修复服务，或仅在本次会话继续使用 Sidecar。",
+      "unavailableMessage": "系统服务不可用。请修复，或本次使用 Sidecar。",
       "reinstall": "重新安装服务",
       "repair": "修复服务",
       "continueSidecar": "继续使用 Sidecar",
@@ -49,7 +49,7 @@
       "restarting": "服务已安装，正在通过服务重启内核……",
       "applying": "正在重新应用系统代理……",
       "tunTitle": "TUN 模式需要系统服务",
-      "tunMessage": "TUN 模式需要 Clash 3D 系统服务才能接管网络流量。安装完成后会自动为你开启 TUN 模式。"
+      "tunMessage": "安装系统服务后将自动开启 TUN。"
     },
     "configMigration": {
       "title": "检测到原版 Clash Verge 配置",

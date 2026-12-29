@@ -72,7 +72,7 @@
         "portableManualUpdate": "Manual (Portable)"
       },
       "notifications": {
-        "portableServiceDisabled": "System service mode is disabled in Clash 3D Portable to avoid interfering with installed editions. Run Clash 3D Portable as administrator for TUN."
+        "portableServiceDisabled": "The portable edition does not support service installation."
       }
     },
     "ipInfo": {
@@ -101,12 +101,12 @@
         "requestExit": "Request Exit",
         "directExit": "Direct Exit",
         "globalExit": "Global Exit · {{node}}",
-        "ruleModeNote": "In Rule mode, different domains may route via different exits. This result reflects only the exit for this check request.",
-        "uncertainChainNote": "The active proxy chain cannot be statically pinned; this result applies only to the current check context."
+        "ruleModeNote": "Routing varies by rule",
+        "uncertainChainNote": "This request only"
       },
       "status": {
-        "exitChangedPending": "Exit changed, pending check",
-        "exitChangedDebouncing": "Exit changed, checking shortly..."
+        "exitChangedPending": "Pending",
+        "exitChangedDebouncing": "Checking soon…"
       },
       "moreInfo": {
         "title": "More Info",
@@ -117,7 +117,7 @@
         "fallbackProvider": "Fallback IP Service",
         "scoreSection": "Risk Score",
         "typeSection": "Network Type",
-        "registrationSection": "Registration / Source",
+        "registrationSection": "IP origin",
         "dualStackTitle": "Independent Address-Family Observation"
       },
       "errors": {
@@ -130,24 +130,24 @@
       "purity": {
         "title": "IP Purity",
         "level": "Purity",
-        "scoreSummary": "Converted Purity {{purity}}% · Risk {{risk}}",
-        "convertedHint": "App-converted (100 - risk score); provider scales are not cross-calibrated",
+        "scoreSummary": "Purity {{purity}}% · Risk {{risk}}",
+        "convertedHint": "100 − risk score",
         "ipType": "Type",
         "ipSource": "Source",
         "residential": "Residential",
         "datacenter": "Datacenter",
-        "nonDatacenter": "Non-datacenter (unconfirmed)",
+        "nonDatacenter": "Non-datacenter",
         "native": "Native IP",
         "broadcast": "Broadcast IP",
-        "countryMismatch": "Registration & Geo Mismatch",
-        "unavailable": "IP purity check unavailable (using fallback IP service)",
-        "basisLabel": "Basis",
+        "countryMismatch": "Country mismatch",
+        "unavailable": "Purity unavailable",
+        "basisLabel": "View details",
         "rawValue": "Raw",
         "scale": "Scale",
-        "mismatchTitle": "Ignored Mismatched Sources",
+        "mismatchTitle": "Excluded sources",
         "basis": {
           "provider": "Provider",
-          "local_inferred": "Local Inferred",
+          "local_inferred": "Inferred",
           "unknown": "Unknown"
         },
         "mismatchReasons": {
@@ -175,7 +175,7 @@
         "copiedShort": "Copied",
         "copied": "Sanitized report copied to clipboard",
         "copyFailed": "Failed to copy sanitized report",
-        "familyNotDetected": "Not detected (does not imply the OS lacks support for this protocol)",
+        "familyNotDetected": "Not detected",
         "servicesTitle": "Service Availability",
         "selectTargetsLabel": "Scoring targets",
         "servicesCounts": "{{available}} available · {{restricted}} restricted · {{unconfirmed}} unconfirmed",
@@ -183,22 +183,22 @@
         "retryFailed": "Retry Failed ({{count}})",
         "viewAllServices": "View All",
         "changesTitle": "Recent Changes",
-        "saveHistoryOptIn": "Save sanitized history (max 30 / 7d)",
+        "saveHistoryOptIn": "Local masked history · 30 entries / 7 days. Off clears history.",
         "clearHistory": "Clear History",
-        "noHistoryUnattributed": "Current exit cannot be attributed to a single node, so historical comparison is unavailable.",
-        "noHistoryInsufficient": "Not enough comparable history records for this node yet. Enable history saving to track changes.",
-        "noHistoryDiff": "No score or service changes between the latest two comparable records.",
+        "noHistoryUnattributed": "No comparable node",
+        "noHistoryInsufficient": "No history to compare",
+        "noHistoryDiff": "No changes",
         "dnsTitle": "DNS Consistency",
         "dnsConsent": "Consent to check",
         "dnsRun": "Check DNS",
-        "dnsHint": "Not checked. DNS consistency only runs with explicit consent; a region difference alone does not prove a DNS leak.",
         "dnsStatus": {
           "untested": "Not checked",
           "checking": "Checking...",
           "observed": "Observed",
-          "error": "Error"
+          "error": "Error",
+          "unavailable": "Unavailable"
         },
-        "targetsDisclosure": "Targets: HTTPS IP providers (max 6 req / 15s), latency URL ({{url}}), and selected services. Checks never switch nodes, global mode, system proxy, or TUN.",
+        "targetsDisclosure": "Contacts IP providers, {{url}} and selected services",
         "progressIp": "IP: {{status}}",
         "progressDelay": "Latency: {{count}}/{{target}} ({{status}})",
         "progressServices": "Services: {{done}}/{{total}}",
@@ -278,11 +278,6 @@
         "rule": "Rule",
         "global": "Global",
         "direct": "Direct"
-      },
-      "descriptions": {
-        "rule": "Automatically choose proxies according to the rule set.",
-        "global": "Forward all network requests through the selected proxy.",
-        "direct": "Bypass the proxy and connect to the internet directly."
       }
     }
   }

@@ -154,6 +154,61 @@ pub async fn reconcile_startup_tun_availability() {
     }
 }
 
+/// Request consent before stopping the running core. No preference is staged on disk.
+#[cfg(windows)]
+pub async fn restart_portable_for_tun() -> Result<bool> {
+    use crate::utils::{dirs, portable_restart, server};
+    use anyhow::ensure;
+    static RESTARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = RESTARTING.try_lock()?;
+    ensure!(
+        dirs::is_portable_mode() && !RUN_STATE.state().tun_capable(),
+        "Portable elevation is not required"
+    );
+    ensure!(!Handle::global().is_exiting(), "Already exiting");
+    ensure_no_external_tun_conflict().await?;
+    let Some(child) = AsyncHandler::spawn_blocking(portable_restart::launch).await?? else {
+        return Ok(false);
+    };
+    if Handle::global().is_exiting() || RUN_STATE.state().tun_capable() {
+        child.cancel();
+        return Ok(false);
+    }
+    if !super::run_exit_cleanup_flow(NoticeStatus::AppRestartCoreStopFailed)
+        .await
+        .core_stopped
+    {
+        child.cancel();
+        return Ok(false);
+    }
+    if let Err(error) = child.commit() {
+        Handle::global().clear_is_exiting();
+        super::restart_clash_core().await;
+        return Err(error);
+    }
+    server::shutdown_embedded_server();
+    Handle::app_handle().exit(0);
+    Ok(true)
+}
+
+pub(crate) async fn resume_portable_tun() {
+    if !crate::utils::dirs::is_portable_mode() || !RUN_STATE.state().is_admin {
+        return;
+    }
+    // Never toggle an existing setting off. Use normal conflict detection and rollback.
+    if Config::verge().await.data_arc().enable_tun_mode == Some(true) {
+        return;
+    }
+    let patch = IVerge {
+        enable_tun_mode: Some(true),
+        ..IVerge::default()
+    };
+    match super::patch_verge(&patch, false).await {
+        Ok(()) => Handle::refresh_verge(),
+        Err(error) => Handle::notice(NoticeStatus::SetConfigError, format!("{error:#}")),
+    }
+}
+
 /// Disable TUN when the current settled Run State cannot support it.
 pub async fn reconcile_tun_availability() {
     if DISABLING_TUN.load(Ordering::Acquire) {

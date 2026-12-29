@@ -120,9 +120,9 @@ const ReportRow = memo(
       <Typography
         variant="caption"
         color="text.secondary"
-        sx={{ minWidth: 96, flexShrink: 0, textAlign: 'right', pt: 0.1 }}
+        sx={{ width: 86, maxWidth: '40%', flexShrink: 0, pt: 0.1 }}
       >
-        {label}:
+        {label}
       </Typography>
       <Typography
         variant="caption"
@@ -491,7 +491,9 @@ export const IpHealthReportDialog = ({
     for (const svc of latest.services) {
       const old = prevSvcMap.get(svc.targetId)
       if (old && old.outcome !== svc.outcome) {
-        items.push(`${svc.name}: ${old.outcome} → ${svc.outcome}`)
+        items.push(
+          `${svc.name}: ${t(`tests.outcomes.${old.outcome}`)} → ${t(`tests.outcomes.${svc.outcome}`)}`,
+        )
       }
     }
     return {
@@ -500,7 +502,15 @@ export const IpHealthReportDialog = ({
       previousAt: previous.recordedAtMs,
       items,
     }
-  }, [attribution, diag.history, diag.nodeSnapshots])
+  }, [attribution, diag.history, diag.nodeSnapshots, t])
+
+  const delayHost = useMemo(() => {
+    try {
+      return new URL(diag.delayTestUrl).hostname || unknownLabel
+    } catch {
+      return unknownLabel
+    }
+  }, [diag.delayTestUrl, unknownLabel])
 
   const renderFamilyPanel = (family: 'ipv4' | 'ipv6') => {
     const obs = observations.find((entry) => entry.family === family)
@@ -527,6 +537,10 @@ export const IpHealthReportDialog = ({
     }
 
     const obsPurity = obs.purity
+    const score = familyScores[family]
+    const { networkType, registration } = obsPurity
+    const inferred = (basis: IpFieldBasis) =>
+      basis === 'local_inferred' ? ` · ${getBasisLabel(basis)}` : ''
     const hasScore =
       obsPurity.score.riskScore !== null &&
       obsPurity.score.convertedPurityScore !== null
@@ -561,138 +575,194 @@ export const IpHealthReportDialog = ({
           <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
             {label}
           </Typography>
-          <Chip
-            size="small"
-            variant="outlined"
-            label={getBasisLabel(obsPurity.score.basis)}
-            sx={{ height: 20, fontSize: '0.68rem' }}
+          <Typography variant="caption" color="text.secondary">
+            {score.total !== null
+              ? `${t('home.components.ipInfo.report.qualityScoreLabel')} · ${score.total}/100`
+              : t('proxies.quality.status.noScore')}
+          </Typography>
+        </Box>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns:
+              'repeat(auto-fit, minmax(min(100%, 230px), 1fr))',
+            gap: 0.75,
+          }}
+        >
+          <ReportRow
+            label={t('home.components.ipInfo.labels.ip')}
+            value={
+              showIpOnScreen
+                ? obs.normalizedIp
+                : maskIpAddress(obs.normalizedIp, family)
+            }
+          />
+          <ReportRow
+            label={t('home.components.ipInfo.moreInfo.country')}
+            value={
+              obs.country
+                ? `${obs.country}${obs.country_code ? ` (${obs.country_code})` : ''}`
+                : unknownLabel
+            }
+          />
+          <ReportRow
+            label={t('home.components.ipInfo.labels.asn')}
+            value={formatAsn(obs.asn)}
+          />
+          <ReportRow
+            label={t('home.components.ipInfo.labels.isp')}
+            value={obs.organization || unknownLabel}
+          />
+          <ReportRow
+            label={t('home.components.ipInfo.moreInfo.typeSection')}
+            value={
+              getNetworkTypeLabel(networkType.value) +
+              inferred(networkType.basis)
+            }
+            valueColor={NETWORK_TYPE_COLOR_MAP[networkType.value]}
+          />
+          <ReportRow
+            label={t('home.components.ipInfo.moreInfo.registrationSection')}
+            value={
+              getRegistrationLabel(registration.status) +
+              inferred(registration.basis)
+            }
+            valueColor={REGISTRATION_COLOR_MAP[registration.status]}
           />
         </Box>
         <ReportRow
-          label={t('home.components.ipInfo.labels.ip')}
-          value={
-            showIpOnScreen
-              ? obs.normalizedIp
-              : maskIpAddress(obs.normalizedIp, family)
-          }
-        />
-        <ReportRow
-          label={t('home.components.ipInfo.moreInfo.country')}
-          value={
-            obs.country
-              ? `${obs.country}${obs.country_code ? ` (${obs.country_code})` : ''}`
-              : unknownLabel
-          }
-        />
-        <ReportRow
-          label={t('home.components.ipInfo.labels.asn')}
-          value={formatAsn(obs.asn)}
-        />
-        <ReportRow
-          label={t('home.components.ipInfo.labels.isp')}
-          value={obs.organization || unknownLabel}
-        />
-        <ReportRow
-          label={t('home.components.ipInfo.labels.timezone')}
-          value={obs.timezone || unknownLabel}
-        />
-        <ReportRow
-          label={t('home.components.ipInfo.moreInfo.coordinates')}
-          value={formatCoordinates(obs)}
-        />
-        <ReportRow
-          label={t('home.components.ipInfo.moreInfo.scoreSection')}
+          label={t('home.components.ipInfo.purity.title')}
           value={
             hasScore
-              ? `${t('home.components.ipInfo.purity.scoreSummary', {
-                  purity: obsPurity.score.convertedPurityScore,
-                  risk: obsPurity.score.riskScore,
-                })} · ${getRiskLabel(obsPurity.score.riskLevel)}`
+              ? `${obsPurity.score.convertedPurityScore}% · ${getRiskLabel(obsPurity.score.riskLevel)}`
               : unknownLabel
           }
           valueColor={PURITY_TEXT_COLOR_MAP[obsPurity.score.riskLevel]}
         />
-        {hasScore && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ pl: '104px', fontSize: '0.68rem' }}
+        <Box
+          component="details"
+          key={reportKey}
+          sx={{ borderTop: 1, borderColor: 'divider', mt: 0.75, pt: 1 }}
+        >
+          <Box
+            component="summary"
+            sx={{
+              cursor: 'pointer',
+              color: 'primary.main',
+              typography: 'caption',
+              '&:hover': { textDecoration: 'underline' },
+            }}
           >
-            {`${obsPurity.score.provider ?? unknownLabel} · ${obsPurity.score.scale ?? ''} · ${t('home.components.ipInfo.purity.convertedHint')}`}
-          </Typography>
-        )}
-        <ReportRow
-          label={t('home.components.ipInfo.moreInfo.typeSection')}
-          value={`${getNetworkTypeLabel(obsPurity.networkType.value)} (${getBasisLabel(obsPurity.networkType.basis)}${obsPurity.networkType.provider ? ` · ${obsPurity.networkType.provider}` : ''})`}
-          valueColor={NETWORK_TYPE_COLOR_MAP[obsPurity.networkType.value]}
-        />
-        <ReportRow
-          label={t('home.components.ipInfo.moreInfo.registrationSection')}
-          value={`${getRegistrationLabel(obsPurity.registration.status)} (${getBasisLabel(obsPurity.registration.basis)}${obsPurity.registration.rirCountryCode ? ` · RIR:${obsPurity.registration.rirCountryCode}` : ''}${obsPurity.registration.geoCountryCode ? ` · Geo:${obsPurity.registration.geoCountryCode}` : ''})`}
-          valueColor={REGISTRATION_COLOR_MAP[obsPurity.registration.status]}
-        />
-        {obs.mismatches.length > 0 && (
-          <Box sx={{ mt: 0.5 }}>
-            <Typography
-              variant="caption"
-              color="warning.main"
-              sx={{ fontWeight: 600, display: 'block' }}
-            >
-              {t('home.components.ipInfo.purity.mismatchTitle')}
-            </Typography>
-            {obs.mismatches.map((mismatch) => (
-              <Typography
-                key={`${mismatch.provider}:${mismatch.reason}:${mismatch.receivedTarget ?? 'none'}`}
-                variant="caption"
-                color="text.secondary"
-                sx={{ display: 'block' }}
-              >
-                • {mismatch.provider}: {getMismatchLabel(mismatch.reason)}
-              </Typography>
-            ))}
+            {t('home.components.ipInfo.purity.basisLabel')}
           </Box>
-        )}
-        <Divider sx={{ my: 0.5 }} />
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.3 }}>
-          <ReportRow
-            label={t('home.components.ipInfo.report.qualityScoreLabel')}
-            value={
-              familyScores[family].total !== null
-                ? `${familyScores[family].total}/100 (${t(
-                    'home.components.ipInfo.report.scoreBreakdown',
-                    {
-                      l: familyScores[family].latencyScore?.toFixed(0) ?? '--',
-                      p: familyScores[family].purityScore?.toFixed(0) ?? '--',
-                      s: familyScores[family].serviceScore?.toFixed(0) ?? '--',
-                    },
-                  )})`
-                : t('proxies.quality.status.noScore')
-            }
-          />
-          {familyScores[family].total === null &&
-            familyScores[family].missingReasons.length > 0 && (
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.4 }}>
-                {familyScores[family].missingReasons.map((reason) => (
-                  <Chip
-                    key={`${family}-${reason}`}
-                    size="small"
-                    variant="outlined"
-                    color="warning"
-                    label={
-                      reason === 'missing_latency_samples'
-                        ? t(
-                            'home.components.ipInfo.report.scoreMissingLatency',
-                            { count: familyScores[family].delaySampleCount },
-                          )
-                        : reason === 'service_exit_unconfirmed'
-                          ? t('home.components.ipInfo.report.scoreMissingExit')
-                          : t(`proxies.quality.missingReasons.${reason}`)
-                    }
-                    sx={{ height: 18, fontSize: '0.62rem' }}
-                  />
+          <Box
+            sx={{ display: 'grid', gap: 0.75, mt: 1, overflowWrap: 'anywhere' }}
+          >
+            <ReportRow
+              label={t('home.components.ipInfo.labels.timezone')}
+              value={obs.timezone || unknownLabel}
+            />
+            <ReportRow
+              label={t('home.components.ipInfo.moreInfo.coordinates')}
+              value={formatCoordinates(obs)}
+            />
+            <ReportRow
+              label={t('home.components.ipInfo.moreInfo.scoreSection')}
+              value={
+                hasScore
+                  ? [
+                      obsPurity.score.riskScore,
+                      obsPurity.score.provider,
+                      obsPurity.score.scale,
+                      getBasisLabel(obsPurity.score.basis),
+                    ]
+                      .filter((value) => value != null && value !== '')
+                      .join(' · ')
+                  : unknownLabel
+              }
+            />
+            {hasScore && (
+              <ReportRow
+                label={t('home.components.ipInfo.purity.title')}
+                value={t('home.components.ipInfo.purity.convertedHint')}
+              />
+            )}
+            <ReportRow
+              label={t('home.components.ipInfo.moreInfo.typeSection')}
+              value={[getBasisLabel(networkType.basis), networkType.provider]
+                .filter(Boolean)
+                .join(' · ')}
+            />
+            <ReportRow
+              label={t('home.components.ipInfo.moreInfo.registrationSection')}
+              value={[
+                getBasisLabel(registration.basis),
+                registration.rirCountryCode &&
+                  `RIR ${registration.rirCountryCode}`,
+                registration.geoCountryCode &&
+                  `Geo ${registration.geoCountryCode}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            />
+            {obs.mismatches.length > 0 && (
+              <Box sx={{ mt: 0.5 }}>
+                <Typography
+                  variant="caption"
+                  color="warning.main"
+                  sx={{ fontWeight: 600, display: 'block' }}
+                >
+                  {t('home.components.ipInfo.purity.mismatchTitle')}
+                </Typography>
+                {obs.mismatches.map((mismatch) => (
+                  <Typography
+                    key={`${mismatch.provider}:${mismatch.reason}:${mismatch.receivedTarget ?? 'none'}`}
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: 'block' }}
+                  >
+                    • {mismatch.provider}: {getMismatchLabel(mismatch.reason)}
+                  </Typography>
                 ))}
               </Box>
             )}
+            <Divider sx={{ my: 0.5 }} />
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.3 }}>
+              <ReportRow
+                label={t('home.components.ipInfo.report.qualityScoreLabel')}
+                value={t('home.components.ipInfo.report.scoreBreakdown', {
+                  l: score.latencyScore?.toFixed(0) ?? '—',
+                  p: score.purityScore?.toFixed(0) ?? '—',
+                  s: score.serviceScore?.toFixed(0) ?? '—',
+                })}
+              />
+              {score.total === null && score.missingReasons.length > 0 && (
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.4 }}>
+                  {score.missingReasons.map((reason) => (
+                    <Chip
+                      key={`${family}-${reason}`}
+                      size="small"
+                      variant="outlined"
+                      color="warning"
+                      label={
+                        reason === 'missing_latency_samples'
+                          ? t(
+                              'home.components.ipInfo.report.scoreMissingLatency',
+                              { count: score.delaySampleCount },
+                            )
+                          : reason === 'service_exit_unconfirmed'
+                            ? t(
+                                'home.components.ipInfo.report.scoreMissingExit',
+                              )
+                            : t(`proxies.quality.missingReasons.${reason}`)
+                      }
+                      sx={{ height: 18, fontSize: '0.62rem' }}
+                    />
+                  ))}
+                </Box>
+              )}
+            </Box>
+          </Box>
         </Box>
       </Box>
     )
@@ -702,7 +772,12 @@ export const IpHealthReportDialog = ({
     <BaseDialog
       open={open}
       title={t('home.components.ipInfo.report.title')}
-      contentSx={{ width: 620, maxWidth: '100%', pt: 1 }}
+      contentSx={{
+        width: 640,
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+        pt: 1,
+      }}
       disableCancel
       okBtn={t('shared.actions.close')}
       onOk={onClose}
@@ -864,23 +939,25 @@ export const IpHealthReportDialog = ({
               })}
               sx={{ height: 22, fontSize: '0.68rem' }}
             />
-            <Chip
-              size="small"
-              variant="outlined"
-              color={diag.loadingTargetIds.length > 0 ? 'info' : 'default'}
-              label={t('home.components.ipInfo.report.progressServices', {
-                done: selectedIds.filter((id) => {
-                  const obs = serviceResults[id]
-                  return Boolean(
-                    obs &&
-                      !obs.legacyPendingRetest &&
-                      obs.outcome !== 'pending',
-                  )
-                }).length,
-                total: selectedIds.length,
-              })}
-              sx={{ height: 22, fontSize: '0.68rem' }}
-            />
+            {selectedIds.length > 0 && (
+              <Chip
+                size="small"
+                variant="outlined"
+                color={diag.loadingTargetIds.length > 0 ? 'info' : 'default'}
+                label={t('home.components.ipInfo.report.progressServices', {
+                  done: selectedIds.filter((id) => {
+                    const obs = serviceResults[id]
+                    return Boolean(
+                      obs &&
+                        !obs.legacyPendingRetest &&
+                        obs.outcome !== 'pending',
+                    )
+                  }).length,
+                  total: selectedIds.length,
+                })}
+                sx={{ height: 22, fontSize: '0.68rem' }}
+              />
+            )}
             {diag.jointDelay.status === 'failed' && !isRunning && (
               <Button
                 size="small"
@@ -956,19 +1033,25 @@ export const IpHealthReportDialog = ({
               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                 {t('home.components.ipInfo.report.servicesTitle')}
               </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {t('home.components.ipInfo.report.servicesCounts', {
-                  available: serviceSummary.available,
-                  restricted: serviceSummary.restricted,
-                  unconfirmed: serviceSummary.unconfirmed,
-                })}
-                {serviceSummary.webTotal > 0
-                  ? ` · ${t('home.components.ipInfo.report.webCounts', {
-                      reachable: serviceSummary.webReachable,
-                      total: serviceSummary.webTotal,
-                    })}`
-                  : ''}
-              </Typography>
+              {(selectedIds.length > 0 || serviceSummary.webTotal > 0) && (
+                <Typography variant="caption" color="text.secondary">
+                  {selectedIds.length > 0 &&
+                    t('home.components.ipInfo.report.servicesCounts', {
+                      available: serviceSummary.available,
+                      restricted: serviceSummary.restricted,
+                      unconfirmed: serviceSummary.unconfirmed,
+                    })}
+                  {serviceSummary.webTotal > 0
+                    ? `${selectedIds.length > 0 ? ' · ' : ''}${t(
+                        'home.components.ipInfo.report.webCounts',
+                        {
+                          reachable: serviceSummary.webReachable,
+                          total: serviceSummary.webTotal,
+                        },
+                      )}`
+                    : ''}
+                </Typography>
+              )}
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               {!isReadOnlySnapshot && retryableCount > 0 && !isRunning && (
@@ -1027,7 +1110,7 @@ export const IpHealthReportDialog = ({
               </Box>
               <Typography variant="caption" color="text.secondary">
                 {t('home.components.ipInfo.report.targetsDisclosure', {
-                  url: diag.delayTestUrl,
+                  url: delayHost,
                 })}
               </Typography>
             </>
@@ -1113,6 +1196,7 @@ export const IpHealthReportDialog = ({
               <Button
                 size="small"
                 color="inherit"
+                disabled={diag.history.length === 0}
                 onClick={() => diagnosticController.clearHistory()}
               >
                 {t('home.components.ipInfo.report.clearHistory')}
@@ -1132,13 +1216,15 @@ export const IpHealthReportDialog = ({
               ))}
             </Box>
           ) : (
-            <Typography variant="caption" color="text.secondary">
-              {comparableChanges.reason === 'unattributed'
-                ? t('home.components.ipInfo.report.noHistoryUnattributed')
-                : comparableChanges.reason === 'insufficient'
-                  ? t('home.components.ipInfo.report.noHistoryInsufficient')
-                  : t('home.components.ipInfo.report.noHistoryDiff')}
-            </Typography>
+            diag.historyEnabled && (
+              <Typography variant="caption" color="text.secondary">
+                {comparableChanges.reason === 'unattributed'
+                  ? t('home.components.ipInfo.report.noHistoryUnattributed')
+                  : comparableChanges.reason === 'insufficient'
+                    ? t('home.components.ipInfo.report.noHistoryInsufficient')
+                    : t('home.components.ipInfo.report.noHistoryDiff')}
+              </Typography>
+            )
           )}
         </Box>
 
@@ -1208,9 +1294,6 @@ export const IpHealthReportDialog = ({
               </Box>
             )}
           </Box>
-          <Typography variant="caption" color="text.secondary">
-            {diag.dnsState.note ?? t('home.components.ipInfo.report.dnsHint')}
-          </Typography>
         </Box>
       </Box>
     </BaseDialog>

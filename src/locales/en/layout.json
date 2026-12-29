@@ -21,12 +21,12 @@
       }
     },
     "serviceMigration": {
-      "locationRefusedMessage": "The service cannot start the core because its installation path or directory permissions failed a security check. Reinstall the service to restore its files and permissions, then try again. Windows may ask for administrator approval.",
-      "notAutoStartedMessage": "The Clash 3D service startup type was changed to Manual or Disabled (often by system optimizer tools), so it no longer starts with Windows; this session is using Sidecar. Reinstall the service to restore automatic startup. Windows may ask for administrator approval.",
+      "locationRefusedMessage": "Invalid service path or permissions. Reinstall the service.",
+      "notAutoStartedMessage": "Using Sidecar. Reinstall the service to restore automatic startup.",
       "title": "Service update required",
-      "message": "The Clash 3D service version does not match the version required by this app. Choose Reinstall Service to uninstall the existing service and install the required version, or continue with Sidecar for this session.",
+      "message": "Incompatible service version. Reinstall or use Sidecar for this session.",
       "checkingMessage": "Checking the system service status and current running mode. Please wait…",
-      "unavailableMessage": "The required Clash 3D service is not available. Install or repair it, or continue with Sidecar for this session.",
+      "unavailableMessage": "Service unavailable. Repair it or use Sidecar for this session.",
       "reinstall": "Reinstall service",
       "repair": "Repair service",
       "continueSidecar": "Continue with Sidecar",
@@ -49,7 +49,7 @@
       "restarting": "Service installed. Restarting the core through it…",
       "applying": "Applying your system proxy change…",
       "tunTitle": "TUN mode needs the system service",
-      "tunMessage": "TUN mode needs the Clash 3D system service to take over network traffic. Once it is installed, TUN mode will be turned on for you."
+      "tunMessage": "TUN will turn on after the service is installed."
     },
     "configMigration": {
       "title": "Legacy Clash Verge configuration detected",

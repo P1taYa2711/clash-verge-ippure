@@ -1,4 +1,4 @@
-import { Alert, Box, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import { useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
@@ -43,8 +43,16 @@ export const EnhanceHint = ({ stage }: Props) => {
   )
 
   return (
-    <Alert severity="info" sx={{ mb: 1.5, flexShrink: 0 }}>
-      <Typography variant="body2">{t(stageHints[stage])}</Typography>
+    <Box
+      component="details"
+      sx={{ mb: 1.5, flexShrink: 0, color: 'text.secondary' }}
+    >
+      <Box
+        component="summary"
+        sx={{ typography: 'body2', color: 'primary.main', cursor: 'pointer' }}
+      >
+        {t(stageHints[stage])}
+      </Box>
       <Typography variant="body2" sx={{ mt: 0.5 }}>
         <Trans
           defaults={t('profiles.modals.editor.enhance.order')}
@@ -54,6 +62,6 @@ export const EnhanceHint = ({ stage }: Props) => {
       <Typography variant="body2" sx={{ mt: 0.5 }}>
         {t('profiles.modals.editor.enhance.settingsPriority')}
       </Typography>
-    </Alert>
+    </Box>
   )
 }

@@ -114,7 +114,7 @@ export interface ServiceObservation {
 }
 
 export interface DnsConsistencyState {
-  status: 'untested' | 'checking' | 'observed' | 'error'
+  status: 'untested' | 'checking' | 'observed' | 'unavailable' | 'error'
   consented: boolean
   checkedAtMs: number | null
   exitCountryCode: string | null

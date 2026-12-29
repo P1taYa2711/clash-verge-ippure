@@ -10,6 +10,8 @@ pub mod macos_launch_guard;
 pub(crate) mod network;
 pub use crate::core::notify::desktop as notification;
 pub mod port;
+#[cfg(any(windows, test))]
+pub(crate) mod portable_restart;
 pub mod resolve;
 #[cfg(target_os = "windows")]
 pub mod schtasks;

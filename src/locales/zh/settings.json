@@ -41,9 +41,10 @@
     },
     "proxyControl": {
       "tooltips": {
-        "systemProxy": "修改操作系统的代理设置，如果开启失败，可手动修改操作系统的代理设置",
-        "tunMode": "TUN（虚拟网卡）模式接管系统所有流量，启用时无须打开系统代理",
-        "tunUnavailable": "TUN 模式需要安装服务模式或管理员模式"
+        "systemProxy": "系统代理设置",
+        "tunMode": "虚拟网卡设置",
+        "tunUnavailable": "需要系统服务或管理员权限",
+        "portableTun": "开启 TUN 需要管理员权限"
       },
       "actions": {
         "installService": "安装服务",
@@ -58,6 +59,11 @@
         "installedCheckProxy": "服务已安装，内核已通过服务运行。请检查系统代理开关，若刚才的改动未生效请重新操作一次。",
         "installedCoreNotOnService": "服务已安装，但内核未通过服务运行。请检查内核状态后重试。",
         "installedProxyRestored": "服务已安装，内核已通过服务运行，刚才的系统代理改动已重新应用。"
+      },
+      "restart": {
+        "title": "以管理员身份重启？",
+        "confirm": "重启并开启",
+        "message": "Clash 3D 重启后将开启 TUN。"
       }
     },
     "externalController": {
@@ -543,8 +549,7 @@
     "dns": {
       "dialog": {
         "title": "DNS 覆写",
-        "profileScope": "DNS 覆写开关按订阅独立保存，仅对对应订阅生效。",
-        "warning": "如果你不清楚这里的设置请不要修改，并保持 DNS 覆写关闭"
+        "profileScope": "仅对当前订阅生效"
       },
       "protection": {
         "title": "是否开启 DNS 覆写？",

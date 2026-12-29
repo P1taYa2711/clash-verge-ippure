@@ -163,6 +163,23 @@ pub fn run() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
 
+    // Wait before opening the portable data directory or taking its singleton lock.
+    #[cfg(windows)]
+    let resume_tun = if utils::dirs::is_portable_mode() {
+        match utils::portable_restart::receive() {
+            Ok(Some(resume)) => resume,
+            Ok(None) => return std::process::ExitCode::SUCCESS,
+            Err(error) => {
+                utils::startup::report_error(&error);
+                return std::process::ExitCode::FAILURE;
+            }
+        }
+    } else {
+        false
+    };
+    #[cfg(not(windows))]
+    let resume_tun = false;
+
     if let Err(error) = utils::dirs::verify_portable_home_dir_writable() {
         utils::startup::report_error(&error);
         return std::process::ExitCode::FAILURE;
@@ -190,7 +207,7 @@ pub fn run() -> std::process::ExitCode {
     utils::linux::workarounds::apply_wayland_webkit_fix();
 
     let builder = app_init::setup_plugins(tauri::Builder::default())
-        .setup(|app| {
+        .setup(move |app| {
             // Logger may not be ready yet, so mirror setup panics to stderr.
             fn log_setup_panic(stage: &str, panic: Box<dyn std::any::Any + Send>) {
                 let msg = panic
@@ -236,7 +253,7 @@ pub fn run() -> std::process::ExitCode {
 
             // Always attempt the startup stage, even if pre-init degraded.
             if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                resolve::resolve_setup_async();
+                resolve::resolve_setup_async(resume_tun);
                 resolve::resolve_setup_sync();
                 #[cfg(target_os = "linux")]
                 resolve::init_signal();
