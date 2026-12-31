@@ -814,7 +814,6 @@ const UnlockPage = () => {
                           alignItems: 'center',
                           flexWrap: 'wrap',
                           gap: 0.6,
-                          mb: 0.75,
                         }}
                       >
                         <Chip
@@ -853,34 +852,6 @@ const UnlockPage = () => {
                             }}
                           />
                         )}
-                        {obs &&
-                          (outcome === 'available' ||
-                            outcome === 'restricted' ||
-                            outcome === 'web_reachable') && (
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              color={
-                                obs.exitEvidence.status === 'confirmed'
-                                  ? 'success'
-                                  : 'default'
-                              }
-                              label={
-                                obs.exitEvidence.status === 'confirmed'
-                                  ? t(
-                                      'tests.unlock.page.exitEvidence.confirmed',
-                                      {
-                                        family:
-                                          obs.exitEvidence.family.toUpperCase(),
-                                      },
-                                    )
-                                  : t(
-                                      'tests.unlock.page.exitEvidence.unconfirmed',
-                                    )
-                              }
-                              sx={{ height: 22, fontSize: '0.66rem' }}
-                            />
-                          )}
                         {obs?.legacyPendingRetest && (
                           <Chip
                             size="small"
@@ -906,19 +877,6 @@ const UnlockPage = () => {
                         )}
                       </Box>
 
-                      {(obs?.verificationScope || obs?.evidenceDetail) && (
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{
-                            display: 'block',
-                            wordBreak: 'break-word',
-                            fontSize: '0.72rem',
-                          }}
-                        >
-                          {obs.evidenceDetail ?? obs.verificationScope}
-                        </Typography>
-                      )}
                       {isCoolingDown && obs.retryAfterSecs !== null && (
                         <Typography
                           variant="caption"
@@ -926,7 +884,7 @@ const UnlockPage = () => {
                           sx={{
                             display: 'block',
                             fontSize: '0.7rem',
-                            mt: 0.25,
+                            mt: 0.75,
                           }}
                         >
                           {t('tests.unlock.page.rateLimitCooldown', {

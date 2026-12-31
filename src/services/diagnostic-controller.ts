@@ -39,20 +39,19 @@ import {
   type ExitAttribution,
   type FavoriteNodeRecord,
   isServiceOutcomeRetryable,
+  isValidNodeDelay,
   type JointDelayState,
   type NodeDelaySample,
   type NodeDiagnosticSnapshot,
   type SanitizedDiagnosticHistoryEntry,
   type ServiceCategory,
-  type ServiceExitEvidence,
   type ServiceObservation,
   type ServiceOutcome,
   type ServiceTargetDef,
 } from './diagnostic-types'
 import { ipCheckController, type IpCheckContext } from './ip-check-controller'
+import { latestValidDelay } from './node-scoring'
 
-const TARGET_LATENCY_SAMPLES = 3
-const MAX_LATENCY_ATTEMPTS = 3
 const DELAY_PROBE_TIMEOUT_MS = 5_000
 
 export interface DiagnosticState {
@@ -146,10 +145,6 @@ const mapRawOutcome = (raw: string): ServiceOutcome => {
 
 const IDLE_JOINT_DELAY: JointDelayState = {
   status: 'idle',
-  validSamples: 0,
-  targetSamples: TARGET_LATENCY_SAMPLES,
-  attempts: 0,
-  maxAttempts: MAX_LATENCY_ATTEMPTS,
   error: null,
 }
 
@@ -164,23 +159,6 @@ const runtimeEpochOf = (ctx: IpCheckContext | null): string | null =>
       ])
     : null
 
-const getValidRecentSamples = (
-  samples: readonly NodeDelaySample[],
-  delayTestUrl: string,
-  nowMs: number,
-): NodeDelaySample[] => {
-  const normalizedUrl = delayTestUrl.trim()
-  return samples.filter(
-    (sample) =>
-      sample.delay > 0 &&
-      Number.isFinite(sample.delay) &&
-      sample.delay < 1e5 &&
-      sample.time > 0 &&
-      nowMs - sample.time <= DIAGNOSTIC_COMPARABLE_WINDOW_MS &&
-      (!normalizedUrl || sample.testUrl.trim() === normalizedUrl),
-  )
-}
-
 const mergeNodeSamples = (
   samples: readonly NodeDelaySample[],
   recordId: string | null,
@@ -193,13 +171,6 @@ const mergeNodeSamples = (
   return [...new Set(merged)].sort((a, b) => a.time - b.time).slice(-10)
 }
 
-const unconfirmedExitEvidence = (): ServiceExitEvidence => ({
-  status: 'unconfirmed',
-  family: 'unknown',
-  observedExitIp: null,
-  basis: 'proxy_loopback_only',
-})
-
 const toServiceObservation = (
   item: UnlockItem_Serialize,
   identityKey: string | null,
@@ -210,20 +181,6 @@ const toServiceObservation = (
   const outcome = mapRawOutcome(item.outcome)
   const checkedAtMs = item.checked_at_ms ?? nowMs
   const retryAfterSecs = item.retry_after_secs ?? null
-  const confirmedEcho =
-    item.exit_proof === 'target_echoed_ip' &&
-    (item.exit_family === 'ipv4' || item.exit_family === 'ipv6') &&
-    typeof item.observed_exit_ip === 'string' &&
-    item.observed_exit_ip.trim().length > 0
-  const exitEvidence: ServiceExitEvidence = confirmedEcho
-    ? {
-        status: 'confirmed',
-        family: item.exit_family as 'ipv4' | 'ipv6',
-        observedExitIp: item.observed_exit_ip,
-        basis: 'target_echoed_ip',
-      }
-    : unconfirmedExitEvidence()
-
   return {
     targetId: item.id,
     name: item.name,
@@ -239,8 +196,6 @@ const toServiceObservation = (
     checkedAtMs,
     expiresAtMs: checkedAtMs + DIAGNOSTIC_COMPARABLE_WINDOW_MS,
     latencyMs: item.latency_ms ?? null,
-    verificationScope: item.verification_scope ?? null,
-    evidenceDetail: item.evidence_detail ?? null,
     retryAfterSecs,
     retryAfterUntilMs:
       outcome === 'rate_limited' &&
@@ -253,7 +208,6 @@ const toServiceObservation = (
     attribution,
     batchId: meta.batchId ?? null,
     runSeq: meta.runSeq ?? null,
-    exitEvidence,
     urlVersion: meta.urlVersion,
     legacyPendingRetest: false,
   }
@@ -774,8 +728,6 @@ export const createDiagnosticController = (
         checkedAtMs: null,
         expiresAtMs: null,
         latencyMs: null,
-        verificationScope: null,
-        evidenceDetail: null,
         retryAfterSecs: null,
         retryAfterUntilMs: null,
         httpStatus: null,
@@ -783,7 +735,6 @@ export const createDiagnosticController = (
         attribution: requestAttribution,
         batchId,
         runSeq: seq,
-        exitEvidence: unconfirmedExitEvidence(),
         urlVersion: target.urlVersion,
         legacyPendingRetest: false,
       }
@@ -892,7 +843,6 @@ export const createDiagnosticController = (
           ...prev,
           outcome: 'cancelled',
           status: 'Cancelled',
-          evidenceDetail: 'Cancelled by user',
         }
       }
     }
@@ -926,78 +876,48 @@ export const createDiagnosticController = (
       ? requestContext.attribution.nodeKey
       : null
 
-    if (!requestContext.hasProxyPort) {
+    abortActiveDelay()
+    if (!requestContext.hasProxyPort || !isOnline()) {
       updateState({
         jointDelay: {
           status: 'failed',
-          validSamples: 0,
-          targetSamples: TARGET_LATENCY_SAMPLES,
-          attempts: 0,
-          maxAttempts: MAX_LATENCY_ATTEMPTS,
-          error: 'Local proxy port is unavailable',
-        },
-      })
-      return
-    }
-    if (!isOnline()) {
-      updateState({
-        jointDelay: {
-          status: 'failed',
-          validSamples: 0,
-          targetSamples: TARGET_LATENCY_SAMPLES,
-          attempts: 0,
-          maxAttempts: MAX_LATENCY_ATTEMPTS,
-          error: 'Network is offline',
+          error: !requestContext.hasProxyPort
+            ? 'Local proxy port is unavailable'
+            : 'Network is offline',
         },
       })
       return
     }
     if (!nodeKey) {
+      updateState({ jointDelay: { status: 'skipped', error: null } })
+      return
+    }
+
+    const testUrl = state.delayTestUrl.trim() || DEFAULT_LATENCY_TEST_URL
+    const existingSnap = state.nodeSnapshots[nodeKey]
+    const samples = mergeNodeSamples(
+      existingSnap?.identityKey === requestIdentityKey
+        ? existingSnap.delaySamples
+        : [],
+      requestContext.attribution.recordId,
+      testUrl,
+    )
+    if (latestValidDelay(samples, testUrl, now()) !== null) {
       updateState({
-        jointDelay: {
-          status: 'skipped',
-          validSamples: 0,
-          targetSamples: TARGET_LATENCY_SAMPLES,
-          attempts: 0,
-          maxAttempts: MAX_LATENCY_ATTEMPTS,
-          error: null,
-        },
+        nodeSnapshots: upsertNodeSnapshot(
+          requestContext,
+          state.ipObservations,
+          state.serviceResults,
+          samples,
+        ),
+        jointDelay: { status: 'done', error: null },
       })
       return
     }
 
-    abortActiveDelay()
     const seq = delaySeq
     const abortController = new AbortController()
     delayAbortController = abortController
-    const testUrl = state.delayTestUrl.trim() || DEFAULT_LATENCY_TEST_URL
-
-    const existingSnap = state.nodeSnapshots[nodeKey]
-    const baseSamples = getValidRecentSamples(
-      mergeNodeSamples(
-        existingSnap?.identityKey === requestIdentityKey
-          ? existingSnap.delaySamples
-          : [],
-        requestContext.attribution.recordId,
-        testUrl,
-      ),
-      testUrl,
-      now(),
-    ).slice(-TARGET_LATENCY_SAMPLES)
-    if (baseSamples.length >= TARGET_LATENCY_SAMPLES) {
-      updateState({
-        jointDelay: {
-          status: 'done',
-          validSamples: baseSamples.length,
-          targetSamples: TARGET_LATENCY_SAMPLES,
-          attempts: 0,
-          maxAttempts: MAX_LATENCY_ATTEMPTS,
-          error: null,
-        },
-      })
-      return
-    }
-
     const isStillCurrentDelay = () =>
       !disposed &&
       seq === delaySeq &&
@@ -1009,121 +929,71 @@ export const createDiagnosticController = (
       requestContext.attribution.nodeName ??
       nodeKey
     const providerName = requestContext.attribution.providerName ?? undefined
-    const collectedSamples = [...baseSamples]
-    let attempts = 0
-    let lastError: string | null = null
-
-    while (
-      collectedSamples.length < TARGET_LATENCY_SAMPLES &&
-      attempts < MAX_LATENCY_ATTEMPTS
-    ) {
+    updateState({ jointDelay: { status: 'running', error: null } })
+    try {
+      const res = await new Promise<{ delay: number }>((resolve, reject) => {
+        const onAbort = () => {
+          clearTimeout(timerId)
+          reject(new Error('Cancelled'))
+        }
+        const timerId = setTimeout(() => {
+          abortController.signal.removeEventListener('abort', onAbort)
+          resolve({ delay: 0 })
+        }, DELAY_PROBE_TIMEOUT_MS)
+        abortController.signal.addEventListener('abort', onAbort, {
+          once: true,
+        })
+        invokeDelayProbe(
+          apiName,
+          testUrl,
+          DELAY_PROBE_TIMEOUT_MS,
+          providerName,
+        ).then(
+          (value) => {
+            clearTimeout(timerId)
+            abortController.signal.removeEventListener('abort', onAbort)
+            resolve(value)
+          },
+          (err) => {
+            clearTimeout(timerId)
+            abortController.signal.removeEventListener('abort', onAbort)
+            reject(err)
+          },
+        )
+      })
       if (!isStillCurrentDelay()) return
-      attempts += 1
+
+      if (!isValidNodeDelay(res.delay)) {
+        updateState({
+          jointDelay: {
+            status: 'failed',
+            error: 'Latency probe timed out or returned no valid sample',
+          },
+        })
+        return
+      }
+      const sample: NodeDelaySample = { delay: res.delay, time: now(), testUrl }
+      updateState({
+        nodeSnapshots: upsertNodeSnapshot(
+          requestContext,
+          state.ipObservations,
+          state.serviceResults,
+          [sample],
+        ),
+        jointDelay: { status: 'done', error: null },
+      })
+    } catch (error) {
+      if (!isStillCurrentDelay()) return
       updateState({
         jointDelay: {
-          status: 'running',
-          validSamples: collectedSamples.length,
-          targetSamples: TARGET_LATENCY_SAMPLES,
-          attempts,
-          maxAttempts: MAX_LATENCY_ATTEMPTS,
-          error: null,
+          status: 'failed',
+          error:
+            sanitizeErrorMessage(error) || 'Latency probe failed unexpectedly',
         },
       })
-
-      try {
-        const res = await new Promise<{ delay: number }>((resolve, reject) => {
-          const onAbort = () => {
-            clearTimeout(timerId)
-            reject(new Error('Cancelled'))
-          }
-          const timerId = setTimeout(() => {
-            abortController.signal.removeEventListener('abort', onAbort)
-            resolve({ delay: 0 })
-          }, DELAY_PROBE_TIMEOUT_MS)
-          abortController.signal.addEventListener('abort', onAbort, {
-            once: true,
-          })
-          invokeDelayProbe(
-            apiName,
-            testUrl,
-            DELAY_PROBE_TIMEOUT_MS,
-            providerName,
-          ).then(
-            (value) => {
-              clearTimeout(timerId)
-              abortController.signal.removeEventListener('abort', onAbort)
-              resolve(value)
-            },
-            (err) => {
-              clearTimeout(timerId)
-              abortController.signal.removeEventListener('abort', onAbort)
-              reject(err)
-            },
-          )
-        })
-        if (!isStillCurrentDelay()) return
-
-        if (
-          typeof res.delay === 'number' &&
-          Number.isFinite(res.delay) &&
-          res.delay > 0 &&
-          res.delay < 1e5
-        ) {
-          const sample: NodeDelaySample = {
-            delay: res.delay,
-            time: now(),
-            testUrl,
-          }
-          collectedSamples.push(sample)
-          const bounded = collectedSamples.slice(-10)
-          const nextSnapshots = upsertNodeSnapshot(
-            requestContext,
-            state.ipObservations,
-            state.serviceResults,
-            bounded,
-          )
-          updateState({
-            nodeSnapshots: nextSnapshots,
-            jointDelay: {
-              status:
-                collectedSamples.length >= TARGET_LATENCY_SAMPLES
-                  ? 'done'
-                  : 'running',
-              validSamples: collectedSamples.length,
-              targetSamples: TARGET_LATENCY_SAMPLES,
-              attempts,
-              maxAttempts: MAX_LATENCY_ATTEMPTS,
-              error: null,
-            },
-          })
-        } else {
-          lastError = 'Latency probe timed out or returned no valid sample'
-        }
-      } catch (err) {
-        if (!isStillCurrentDelay()) return
-        lastError =
-          sanitizeErrorMessage(err) || 'Latency probe failed unexpectedly'
-      }
+    } finally {
+      if (delayAbortController === abortController) delayAbortController = null
     }
-
-    if (!isStillCurrentDelay()) return
-    if (delayAbortController === abortController) {
-      delayAbortController = null
-    }
-    updateState({
-      jointDelay: {
-        status:
-          collectedSamples.length >= TARGET_LATENCY_SAMPLES ? 'done' : 'failed',
-        validSamples: collectedSamples.length,
-        targetSamples: TARGET_LATENCY_SAMPLES,
-        attempts,
-        maxAttempts: MAX_LATENCY_ATTEMPTS,
-        error:
-          collectedSamples.length >= TARGET_LATENCY_SAMPLES
-            ? null
-            : (lastError ?? 'Insufficient latency samples'),
-      },
-    })
   }
 
   const cancelJointCheck = () => {
@@ -1133,7 +1003,6 @@ export const createDiagnosticController = (
     if (wasDelayRunning) {
       updateState({
         jointDelay: {
-          ...state.jointDelay,
           status: 'cancelled',
           error: 'Cancelled by user',
         },

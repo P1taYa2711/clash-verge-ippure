@@ -46,12 +46,6 @@ const makeService = (
   identityKey: string,
   attribution: ExitAttribution | null,
   checkedAtMs: number | null = BASE_TIME_MS,
-  exitEvidence: ServiceObservation['exitEvidence'] = {
-    status: 'confirmed',
-    family: 'ipv4',
-    observedExitIp: '203.0.113.10',
-    basis: 'target_echoed_ip',
-  },
 ): ServiceObservation => ({
   targetId,
   name,
@@ -76,15 +70,12 @@ const makeService = (
     : null,
   latencyMs:
     outcome === 'available' || outcome === 'web_reachable' ? 120 : null,
-  verificationScope: `${name} canonical sample`,
-  evidenceDetail: null,
   retryAfterSecs: null,
   retryAfterUntilMs: null,
   httpStatus:
     outcome === 'available' || outcome === 'web_reachable' ? 200 : null,
   identityKey,
   attribution,
-  exitEvidence,
 })
 
 const CONFIRMED_ATTR_A: ExitAttribution = {
@@ -129,7 +120,7 @@ const makeDelays = (values: readonly number[], nowMs: number) =>
     testUrl: DEFAULT_LATENCY_TEST_URL,
   }))
 
-/** §5 exact verification sample: delays [80,95,120] => L=90, P=90, 3/4 services => S=75, total=84. */
+/** §5 exact verification sample: delay 95 ms => L=90, P=90, 3/4 services => S=75, total=84. */
 export const SAMPLE_SUCCESS_84: DiagnosticFixtureSample = {
   id: 'success_84',
   nowMs: BASE_TIME_MS,
@@ -139,7 +130,7 @@ export const SAMPLE_SUCCESS_84: DiagnosticFixtureSample = {
   selectedFunctionalTargetIds: DEFAULT_FUNCTIONAL_TARGET_IDS,
   targetSetKey: buildTargetSetKey(DEFAULT_FUNCTIONAL_TARGET_IDS),
   delayTestUrl: DEFAULT_LATENCY_TEST_URL,
-  delaySamples: makeDelays([80, 95, 120], BASE_TIME_MS),
+  delaySamples: makeDelays([95], BASE_TIME_MS),
   serviceResults: {
     'builtin:gemini': makeService(
       'builtin:gemini',
@@ -189,13 +180,6 @@ export const SAMPLE_PARTIAL_UNCONFIRMED: DiagnosticFixtureSample = {
       'error_timeout',
       'sample-a-global',
       CONFIRMED_ATTR_A,
-      BASE_TIME_MS,
-      {
-        status: 'unconfirmed',
-        family: 'unknown',
-        observedExitIp: null,
-        basis: 'proxy_loopback_only',
-      },
     ),
   },
 }
@@ -240,13 +224,6 @@ export const SAMPLE_TIMEOUT: DiagnosticFixtureSample = {
         'error_timeout',
         'sample-a-timeout',
         CONFIRMED_ATTR_A,
-        BASE_TIME_MS,
-        {
-          status: 'unconfirmed',
-          family: 'unknown',
-          observedExitIp: null,
-          basis: 'proxy_loopback_only',
-        },
       ),
     ]),
   ),
@@ -270,49 +247,15 @@ export const SAMPLE_UNATTRIBUTED: DiagnosticFixtureSample = {
   ),
 }
 
-/** §3.2 dual-stack separation sample: IPv4 purity 95, IPv6 purity 60, services proven ONLY on IPv6. */
-export const SAMPLE_IPV6_ONLY_EXIT: DiagnosticFixtureSample = {
+export const SAMPLE_DUAL_STACK: DiagnosticFixtureSample = {
   ...SAMPLE_SUCCESS_84,
-  id: 'ipv6_only_exit',
+  id: 'dual_stack',
   ipObservations: [
     makeObservation('203.0.113.10', 5, BASE_TIME_MS),
     makeObservation('2001:db8::60', 40, BASE_TIME_MS),
   ],
-  serviceResults: Object.fromEntries(
-    Object.entries(SAMPLE_SUCCESS_84.serviceResults).map(([id, obs]) => [
-      id,
-      {
-        ...obs,
-        exitEvidence: {
-          status: 'confirmed' as const,
-          family: 'ipv6' as const,
-          observedExitIp: '2001:db8::60',
-          basis: 'target_echoed_ip' as const,
-        },
-      },
-    ]),
-  ),
-}
-
-/** §3.2 unconfirmed exit sample: available/web_reachable without target-echoed exit IP. */
-export const SAMPLE_EXIT_UNCONFIRMED: DiagnosticFixtureSample = {
-  ...SAMPLE_SUCCESS_84,
-  id: 'exit_unconfirmed',
   serviceResults: {
-    ...Object.fromEntries(
-      Object.entries(SAMPLE_SUCCESS_84.serviceResults).map(([id, obs]) => [
-        id,
-        {
-          ...obs,
-          exitEvidence: {
-            status: 'unconfirmed' as const,
-            family: 'unknown' as const,
-            observedExitIp: null,
-            basis: 'proxy_loopback_only' as const,
-          },
-        },
-      ]),
-    ),
+    ...SAMPLE_SUCCESS_84.serviceResults,
     'custom:site': makeService(
       'custom:site',
       'Custom Site',
@@ -320,13 +263,6 @@ export const SAMPLE_EXIT_UNCONFIRMED: DiagnosticFixtureSample = {
       'web_reachable',
       'sample-a-global',
       CONFIRMED_ATTR_A,
-      BASE_TIME_MS,
-      {
-        status: 'unconfirmed',
-        family: 'unknown',
-        observedExitIp: null,
-        basis: 'proxy_loopback_only',
-      },
     ),
   },
 }

@@ -234,7 +234,6 @@ export interface TranslationResources {
               untested: string
             }
             dnsTitle: string
-            exitUnconfirmedTag: string
             expiredBadge: string
             familyNotDetected: string
             jointCheck: string
@@ -250,12 +249,9 @@ export interface TranslationResources {
             retryLatency: string
             saveHistoryOptIn: string
             scoreBreakdown: string
-            scoreMissingExit: string
-            scoreMissingLatency: string
             selectTargetsLabel: string
             servicesCounts: string
             servicesTitle: string
-            targetsDisclosure: string
             title: string
             viewAllServices: string
             webCounts: string
@@ -804,16 +800,13 @@ export interface TranslationResources {
           expired: string
           incomparable_baseline: string
           missing_latency_samples: string
-          missing_latency_samples_count: string
           missing_purity_score: string
           missing_score_source: string
-          service_exit_unconfirmed: string
           unattributed: string
           unconfirmed_services: string
         }
         missingTitle: string
         status: {
-          exitUnconfirmed: string
           expired: string
           noScore: string
           noSource: string
@@ -1920,10 +1913,6 @@ export interface TranslationResources {
             urlPlaceholder: string
           }
           empty: string
-          exitEvidence: {
-            confirmed: string
-            unconfirmed: string
-          }
           inScoreSet: string
           legacyPendingRetest: string
           messages: {

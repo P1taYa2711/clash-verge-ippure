@@ -42,23 +42,6 @@ pub enum ServiceOutcome {
     Cancelled,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum ServiceExitFamily {
-    Ipv4,
-    Ipv6,
-    #[default]
-    Unknown,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum ServiceExitProof {
-    TargetEchoedIp,
-    #[default]
-    Unconfirmed,
-}
-
 impl ServiceOutcome {
     /// Legacy display status string retained for compatibility with older UI consumers.
     pub const fn legacy_status(self) -> &'static str {
@@ -110,9 +93,6 @@ pub struct UnlockItem {
     pub evidence_detail: Option<String>,
     pub retry_after_secs: Option<u32>,
     pub http_status: Option<u16>,
-    pub exit_proof: ServiceExitProof,
-    pub exit_family: ServiceExitFamily,
-    pub observed_exit_ip: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -132,9 +112,6 @@ pub(crate) struct CheckDetails {
     pub retry_after_secs: Option<u32>,
     pub http_status: Option<u16>,
     pub status_override: Option<&'static str>,
-    pub exit_proof: ServiceExitProof,
-    pub exit_family: ServiceExitFamily,
-    pub observed_exit_ip: Option<String>,
 }
 
 impl UnlockItem {
@@ -154,9 +131,6 @@ impl UnlockItem {
             evidence_detail: None,
             retry_after_secs: None,
             http_status: None,
-            exit_proof: ServiceExitProof::Unconfirmed,
-            exit_family: ServiceExitFamily::Unknown,
-            observed_exit_ip: None,
         }
     }
 
@@ -177,9 +151,6 @@ impl UnlockItem {
             evidence_detail: details.evidence_detail,
             retry_after_secs: details.retry_after_secs,
             http_status: details.http_status,
-            exit_proof: details.exit_proof,
-            exit_family: details.exit_family,
-            observed_exit_ip: details.observed_exit_ip,
         }
     }
 

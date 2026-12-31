@@ -82,11 +82,7 @@
       },
       "legacyPendingRetest": "Legacy · Retest required",
       "inScoreSet": "In Score",
-      "rateLimitCooldown": "Rate-limit cooldown: {{seconds}}s",
-      "exitEvidence": {
-        "confirmed": "Exit {{family}}",
-        "unconfirmed": "Exit unconfirmed"
-      }
+      "rateLimitCooldown": "Rate-limit cooldown: {{seconds}}s"
     }
   },
   "categories": {

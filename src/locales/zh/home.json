@@ -198,9 +198,8 @@
           "error": "检测失败",
           "unavailable": "暂不可用"
         },
-        "targetsDisclosure": "访问 IP 检测源、{{url}} 和所选服务",
         "progressIp": "IP：{{status}}",
-        "progressDelay": "延迟：{{count}}/{{target}}（{{status}}）",
+        "progressDelay": "延迟：{{count}}/1（{{status}}）",
         "progressServices": "服务：{{done}}/{{total}}",
         "retryLatency": "重试延迟",
         "delayStatus": {
@@ -211,10 +210,7 @@
           "skipped": "已跳过",
           "cancelled": "已取消"
         },
-        "exitUnconfirmedTag": "出口未确认",
         "scoreBreakdown": "延迟 {{l}} · 纯净度 {{p}} · 服务 {{s}}",
-        "scoreMissingLatency": "延迟样本 {{count}}/3",
-        "scoreMissingExit": "服务出口未确认",
         "qualityScoreLabel": "综合评分"
       }
     },

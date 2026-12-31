@@ -2,10 +2,7 @@ use std::time::Instant;
 
 use reqwest::{Client, StatusCode, header::HeaderMap};
 
-use crate::types::{
-    CheckDetails, ServiceCategory, ServiceCheckGoal, ServiceExitFamily, ServiceExitProof, ServiceOutcome, TargetMeta,
-    UnlockItem,
-};
+use crate::types::{CheckDetails, ServiceCategory, ServiceCheckGoal, ServiceOutcome, TargetMeta, UnlockItem};
 use crate::utils::{
     classify_common_status, elapsed_ms, fetch_bounded, get_trace_location_checked, is_geo_blocked_text,
 };
@@ -32,12 +29,12 @@ pub(super) async fn check_chatgpt(client: &Client) -> UnlockItem {
     let started = Instant::now();
     let mut trace_error: Option<ServiceOutcome> = None;
 
-    let trace = match get_trace_location_checked(client, "https://chatgpt.com/cdn-cgi/trace").await {
-        Ok((obs, _)) => Some(obs),
+    let trace_code = match get_trace_location_checked(client, "https://chatgpt.com/cdn-cgi/trace").await {
+        Ok(code) => code,
         Err((err_outcome, _, _)) => {
             trace_error = Some(err_outcome);
             match get_trace_location_checked(client, "https://chat.openai.com/cdn-cgi/trace").await {
-                Ok((obs, _)) => Some(obs),
+                Ok(code) => code,
                 Err((fallback_err, _, _)) => {
                     if fallback_err == ServiceOutcome::ErrorTls {
                         trace_error = Some(ServiceOutcome::ErrorTls);
@@ -47,7 +44,6 @@ pub(super) async fn check_chatgpt(client: &Client) -> UnlockItem {
             }
         }
     };
-    let trace_code = trace.as_ref().and_then(|obs| obs.loc.clone());
     let region = trace_code.as_deref().map(UnlockItem::region_label);
 
     let compliance = match fetch_bounded(client, "https://api.openai.com/compliance/cookie_requirements").await {
@@ -59,12 +55,11 @@ pub(super) async fn check_chatgpt(client: &Client) -> UnlockItem {
         Err((outcome, detail)) => Err((outcome, detail)),
     };
 
-    let (outcome, detail, http_status, retry_after, trace_only_decision) = match compliance {
+    let (outcome, detail, http_status, retry_after) = match compliance {
         Ok(resp) => {
             let (out, msg, retry) =
                 classify_chatgpt(Some((resp.status, &resp.headers, &resp.body)), trace_code.as_deref());
-            // api.openai.com is a distinct host without an echoed exit IP, so never promote exit proof here.
-            (out, msg, Some(resp.status.as_u16()), retry, false)
+            (out, msg, Some(resp.status.as_u16()), retry)
         }
         Err((err_outcome, _err_detail)) => {
             if err_outcome == ServiceOutcome::ErrorTls {
@@ -92,19 +87,8 @@ pub(super) async fn check_chatgpt(client: &Client) -> UnlockItem {
             }
             let (out, msg, retry) = classify_chatgpt(None, trace_code.as_deref());
             let final_outcome = if trace_code.is_none() { err_outcome } else { out };
-            let decided_by_trace = trace_code.is_some()
-                && matches!(final_outcome, ServiceOutcome::Restricted | ServiceOutcome::RegionOnly);
-            (final_outcome, msg, None, retry, decided_by_trace)
+            (final_outcome, msg, None, retry)
         }
-    };
-
-    let (exit_proof, exit_family, observed_exit_ip) = if trace_only_decision
-        && let Some(obs) = trace
-        && let Some(ip) = obs.ip
-    {
-        (ServiceExitProof::TargetEchoedIp, obs.family, Some(ip))
-    } else {
-        (ServiceExitProof::Unconfirmed, ServiceExitFamily::Unknown, None)
     };
 
     UnlockItem::finish(
@@ -117,9 +101,6 @@ pub(super) async fn check_chatgpt(client: &Client) -> UnlockItem {
             retry_after_secs: retry_after,
             http_status,
             status_override: None,
-            exit_proof,
-            exit_family,
-            observed_exit_ip,
         },
     )
 }

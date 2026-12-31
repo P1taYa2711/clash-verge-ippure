@@ -2,10 +2,7 @@ use std::time::Instant;
 
 use reqwest::{Client, StatusCode, header::HeaderMap};
 
-use crate::types::{
-    CheckDetails, ServiceCategory, ServiceCheckGoal, ServiceExitFamily, ServiceExitProof, ServiceOutcome, TargetMeta,
-    UnlockItem,
-};
+use crate::types::{CheckDetails, ServiceCategory, ServiceCheckGoal, ServiceOutcome, TargetMeta, UnlockItem};
 use crate::utils::{
     classify_common_status, elapsed_ms, fetch_bounded, get_trace_location_checked, is_geo_blocked_text,
     is_login_page_body,
@@ -25,8 +22,8 @@ pub(crate) const CLAUDE_META: TargetMeta<'static> = TargetMeta {
 
 pub(super) async fn check_claude(client: &Client) -> UnlockItem {
     let started = Instant::now();
-    let trace = match get_trace_location_checked(client, "https://claude.ai/cdn-cgi/trace").await {
-        Ok((obs, _)) => Some(obs),
+    let trace_code = match get_trace_location_checked(client, "https://claude.ai/cdn-cgi/trace").await {
+        Ok(code) => code,
         Err((ServiceOutcome::ErrorTls, detail, http_status)) => {
             return UnlockItem::finish(
                 CLAUDE_META,
@@ -42,18 +39,10 @@ pub(super) async fn check_claude(client: &Client) -> UnlockItem {
         Err(_) => None,
     };
 
-    let trace_code = trace.as_ref().and_then(|obs| obs.loc.clone());
     let region = trace_code.as_deref().map(UnlockItem::region_label);
     let is_blocked_region = trace_code.as_deref().is_some_and(|code| BLOCKED_CODES.contains(&code));
 
     if is_blocked_region {
-        let (exit_proof, exit_family, observed_exit_ip) = if let Some(obs) = trace
-            && let Some(ip) = obs.ip
-        {
-            (ServiceExitProof::TargetEchoedIp, obs.family, Some(ip))
-        } else {
-            (ServiceExitProof::Unconfirmed, ServiceExitFamily::Unknown, None)
-        };
         return UnlockItem::finish(
             CLAUDE_META,
             ServiceOutcome::Restricted,
@@ -61,9 +50,6 @@ pub(super) async fn check_claude(client: &Client) -> UnlockItem {
                 region,
                 latency_ms: Some(elapsed_ms(started)),
                 evidence_detail: Some("Claude edge region is in the unsupported list".to_string()),
-                exit_proof,
-                exit_family,
-                observed_exit_ip,
                 ..Default::default()
             },
         );
@@ -119,7 +105,6 @@ pub(super) async fn check_claude(client: &Client) -> UnlockItem {
         trace_code.as_deref(),
         redirected_to_auth,
     );
-    // Second request (/login) does not echo an exit IP; leave exit proof Unconfirmed.
     UnlockItem::finish(
         CLAUDE_META,
         outcome,

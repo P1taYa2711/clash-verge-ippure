@@ -4,10 +4,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, Utc};
 use reqwest::{Client, Response, StatusCode, Url, header::HeaderMap};
 
-use std::net::IpAddr;
-use std::str::FromStr as _;
-
-use super::types::{CheckDetails, ServiceExitFamily, ServiceOutcome};
+use super::types::{CheckDetails, ServiceOutcome};
 
 pub const STATUS_FAILED_TLS: &str = "Failed (TLS Certificate)";
 pub const MAX_RESPONSE_BODY_BYTES: usize = 512 * 1024;
@@ -317,48 +314,18 @@ pub(crate) async fn read_response_bounded(
     })
 }
 
-pub(crate) struct TraceObservation {
-    pub loc: Option<String>,
-    pub ip: Option<String>,
-    pub family: ServiceExitFamily,
-}
-
-pub(crate) fn parse_trace_body(body: &str) -> TraceObservation {
-    let loc = body
-        .lines()
+pub(crate) fn parse_trace_region(body: &str) -> Option<String> {
+    body.lines()
         .find_map(|line| line.strip_prefix("loc="))
-        .map(|value| value.trim().to_ascii_uppercase())
-        .filter(|value| !value.is_empty());
-
-    let parsed_ip = body
-        .lines()
-        .find_map(|line| line.strip_prefix("ip="))
-        .and_then(|value| IpAddr::from_str(value.trim()).ok())
-        .filter(|addr| !addr.is_loopback() && !addr.is_unspecified());
-
-    match parsed_ip {
-        Some(IpAddr::V4(addr)) => TraceObservation {
-            loc,
-            ip: Some(addr.to_string()),
-            family: ServiceExitFamily::Ipv4,
-        },
-        Some(IpAddr::V6(addr)) => TraceObservation {
-            loc,
-            ip: Some(addr.to_string()),
-            family: ServiceExitFamily::Ipv6,
-        },
-        None => TraceObservation {
-            loc,
-            ip: None,
-            family: ServiceExitFamily::Unknown,
-        },
-    }
+        .map(str::trim)
+        .filter(|code| code.len() == 2 && code.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .map(str::to_ascii_uppercase)
 }
 
 pub(crate) async fn get_trace_location_checked(
     client: &Client,
     url: &str,
-) -> Result<(TraceObservation, u16), (ServiceOutcome, &'static str, Option<u16>)> {
+) -> Result<Option<String>, (ServiceOutcome, &'static str, Option<u16>)> {
     let fetched = fetch_bounded(client, url)
         .await
         .map_err(|(outcome, detail)| (outcome, detail, None))?;
@@ -375,7 +342,7 @@ pub(crate) async fn get_trace_location_checked(
             Some(status_code),
         ));
     }
-    Ok((parse_trace_body(&fetched.body), fetched.status.as_u16()))
+    Ok(parse_trace_region(&fetched.body))
 }
 
 pub(crate) fn extract_quoted_field<'a>(body: &'a str, key: &str) -> Option<&'a str> {

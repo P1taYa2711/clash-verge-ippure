@@ -36,17 +36,6 @@ export type AttributionReason =
   | 'non_node_exit'
   | 'ambiguous_node_identity'
 
-type ServiceExitFamily = 'ipv4' | 'ipv6' | 'unknown'
-
-type ServiceExitProofStatus = 'confirmed' | 'unconfirmed'
-
-export interface ServiceExitEvidence {
-  status: ServiceExitProofStatus
-  family: ServiceExitFamily
-  observedExitIp: string | null
-  basis: 'target_echoed_ip' | 'proxy_loopback_only'
-}
-
 export interface ExitAttribution {
   attributable: boolean
   nodeKey: string | null
@@ -61,10 +50,6 @@ export interface ExitAttribution {
 
 export interface JointDelayState {
   status: 'idle' | 'running' | 'done' | 'failed' | 'skipped' | 'cancelled'
-  validSamples: number
-  targetSamples: number
-  attempts: number
-  maxAttempts: number
   error: string | null
 }
 
@@ -99,8 +84,6 @@ export interface ServiceObservation {
   checkedAtMs: number | null
   expiresAtMs: number | null
   latencyMs: number | null
-  verificationScope: string | null
-  evidenceDetail: string | null
   retryAfterSecs: number | null
   retryAfterUntilMs: number | null
   httpStatus: number | null
@@ -108,7 +91,6 @@ export interface ServiceObservation {
   attribution: ExitAttribution | null
   batchId?: string | null
   runSeq?: number | null
-  exitEvidence: ServiceExitEvidence
   urlVersion?: number
   legacyPendingRetest?: boolean
 }
@@ -121,6 +103,9 @@ export interface DnsConsistencyState {
   resolverSummary: string | null
   note: string | null
 }
+
+export const isValidNodeDelay = (delay: number) =>
+  Number.isFinite(delay) && delay > 0 && delay < 100_000
 
 export interface NodeDelaySample {
   delay: number
@@ -145,7 +130,6 @@ export type NodeScoreMissingReason =
   | 'missing_purity_score'
   | 'missing_score_source'
   | 'unconfirmed_services'
-  | 'service_exit_unconfirmed'
   | 'incomparable_baseline'
 
 export interface NodeQualityScore {
@@ -154,7 +138,7 @@ export interface NodeQualityScore {
   latencyScore: number | null
   purityScore: number | null
   serviceScore: number | null
-  medianDelayMs: number | null
+  delayMs: number | null
   delaySampleCount: number
   delayTestUrl: string | null
   scoreProvider: string | null
@@ -162,7 +146,6 @@ export interface NodeQualityScore {
   availableCount: number
   restrictedCount: number
   unconfirmedCount: number
-  exitUnconfirmedCount: number
   functionalTotal: number
   webReachableCount: number
   webTotal: number
@@ -219,8 +202,6 @@ export interface SanitizedServiceSummary {
   outcome: ServiceOutcome
   region: string | null
   checkedAtMs: number | null
-  exitProofStatus: ServiceExitProofStatus
-  exitFamily: ServiceExitFamily
 }
 
 export interface SanitizedDiagnosticHistoryEntry {

@@ -338,7 +338,7 @@ export const IpHealthReportDialog = ({
 
   const sampleCount = familyScores.ipv4.delaySampleCount
   const delayStatus =
-    sampleCount >= 3
+    sampleCount > 0
       ? 'done'
       : diag.jointDelay.status === 'done'
         ? 'idle'
@@ -503,14 +503,6 @@ export const IpHealthReportDialog = ({
       items,
     }
   }, [attribution, diag.history, diag.nodeSnapshots, t])
-
-  const delayHost = useMemo(() => {
-    try {
-      return new URL(diag.delayTestUrl).hostname || unknownLabel
-    } catch {
-      return unknownLabel
-    }
-  }, [diag.delayTestUrl, unknownLabel])
 
   const renderFamilyPanel = (family: 'ipv4' | 'ipv6') => {
     const obs = observations.find((entry) => entry.family === family)
@@ -744,18 +736,7 @@ export const IpHealthReportDialog = ({
                       size="small"
                       variant="outlined"
                       color="warning"
-                      label={
-                        reason === 'missing_latency_samples'
-                          ? t(
-                              'home.components.ipInfo.report.scoreMissingLatency',
-                              { count: score.delaySampleCount },
-                            )
-                          : reason === 'service_exit_unconfirmed'
-                            ? t(
-                                'home.components.ipInfo.report.scoreMissingExit',
-                              )
-                            : t(`proxies.quality.missingReasons.${reason}`)
-                      }
+                      label={t(`proxies.quality.missingReasons.${reason}`)}
                       sx={{ height: 18, fontSize: '0.62rem' }}
                     />
                   ))}
@@ -924,7 +905,7 @@ export const IpHealthReportDialog = ({
               color={
                 delayStatus === 'done'
                   ? 'success'
-                  : diag.jointDelay.status === 'failed'
+                  : delayStatus === 'failed'
                     ? 'warning'
                     : diag.jointDelay.status === 'running'
                       ? 'info'
@@ -932,7 +913,6 @@ export const IpHealthReportDialog = ({
               }
               label={t('home.components.ipInfo.report.progressDelay', {
                 count: sampleCount,
-                target: diag.jointDelay.targetSamples,
                 status: t(
                   `home.components.ipInfo.report.delayStatus.${delayStatus}`,
                 ),
@@ -958,7 +938,7 @@ export const IpHealthReportDialog = ({
                 sx={{ height: 22, fontSize: '0.68rem' }}
               />
             )}
-            {diag.jointDelay.status === 'failed' && !isRunning && (
+            {delayStatus === 'failed' && !isRunning && (
               <Button
                 size="small"
                 variant="text"
@@ -970,7 +950,7 @@ export const IpHealthReportDialog = ({
           </Box>
         )}
 
-        {diag.jointDelay.status === 'failed' &&
+        {delayStatus === 'failed' &&
           diag.jointDelay.error &&
           !isReadOnlySnapshot && (
             <Alert severity="warning" sx={{ py: 0.25 }}>
@@ -1079,41 +1059,34 @@ export const IpHealthReportDialog = ({
           </Box>
 
           {!isReadOnlySnapshot && functionalTargets.length > 0 && (
-            <>
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 0.6,
-                }}
-              >
-                <Typography variant="caption" color="text.secondary">
-                  {t('home.components.ipInfo.report.selectTargetsLabel')}:
-                </Typography>
-                {functionalTargets.map((target) => {
-                  const selected = selectedIds.includes(target.id)
-                  return (
-                    <Chip
-                      key={`sel-${target.id}`}
-                      size="small"
-                      color={selected ? 'primary' : 'default'}
-                      variant={selected ? 'filled' : 'outlined'}
-                      label={target.name}
-                      onClick={() =>
-                        diagnosticController.toggleTargetSelection(target.id)
-                      }
-                      sx={{ height: 22, fontSize: '0.68rem' }}
-                    />
-                  )
-                })}
-              </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 0.6,
+              }}
+            >
               <Typography variant="caption" color="text.secondary">
-                {t('home.components.ipInfo.report.targetsDisclosure', {
-                  url: delayHost,
-                })}
+                {t('home.components.ipInfo.report.selectTargetsLabel')}:
               </Typography>
-            </>
+              {functionalTargets.map((target) => {
+                const selected = selectedIds.includes(target.id)
+                return (
+                  <Chip
+                    key={`sel-${target.id}`}
+                    size="small"
+                    color={selected ? 'primary' : 'default'}
+                    variant={selected ? 'filled' : 'outlined'}
+                    label={target.name}
+                    onClick={() =>
+                      diagnosticController.toggleTargetSelection(target.id)
+                    }
+                    sx={{ height: 22, fontSize: '0.68rem' }}
+                  />
+                )
+              })}
+            </Box>
           )}
 
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
@@ -1122,21 +1095,13 @@ export const IpHealthReportDialog = ({
               const target = diag.targets.find((item) => item.id === targetId)
               const name = obs?.name ?? target?.name ?? targetId
               const outcome: ServiceOutcome = obs?.outcome ?? 'pending'
-              const exitUnconfirmed =
-                obs &&
-                (outcome === 'available' || outcome === 'restricted') &&
-                obs.exitEvidence.status !== 'confirmed'
               return (
                 <Chip
                   key={targetId}
                   size="small"
                   color={getOutcomeChipColor(outcome)}
                   variant="outlined"
-                  label={`${name} · ${getOutcomeLabel(outcome)}${
-                    exitUnconfirmed
-                      ? ` · ${t('home.components.ipInfo.report.exitUnconfirmedTag')}`
-                      : ''
-                  }`}
+                  label={`${name} · ${getOutcomeLabel(outcome)}`}
                   onClick={() =>
                     handleJumpToUnlock({
                       focusTargetId: targetId,

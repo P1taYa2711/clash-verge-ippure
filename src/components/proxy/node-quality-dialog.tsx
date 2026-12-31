@@ -205,10 +205,9 @@ export const NodeQualityDialog = ({
                 color="text.secondary"
                 sx={{ display: 'block', fontSize: '0.66rem' }}
               >
-                {score?.medianDelayMs !== null &&
-                score?.medianDelayMs !== undefined
-                  ? `${Math.round(score.medianDelayMs)} ms (${score.delaySampleCount}/3)`
-                  : `${score?.delaySampleCount ?? 0}/3`}
+                {score?.delayMs != null
+                  ? `${Math.round(score.delayMs)} ms`
+                  : '—'}
               </Typography>
             </Box>
             <Box
@@ -276,14 +275,7 @@ export const NodeQualityDialog = ({
                     size="small"
                     variant="outlined"
                     color="warning"
-                    label={
-                      reason === 'missing_latency_samples'
-                        ? t(
-                            'proxies.quality.missingReasons.missing_latency_samples_count',
-                            { count: score.delaySampleCount },
-                          )
-                        : t(`proxies.quality.missingReasons.${reason}`)
-                    }
+                    label={t(`proxies.quality.missingReasons.${reason}`)}
                     sx={{ height: 22, fontSize: '0.68rem' }}
                   />
                 ))}
@@ -309,21 +301,13 @@ export const NodeQualityDialog = ({
                 const name =
                   obs?.name ?? targetNameMap.get(targetId) ?? targetId
                 const outcome: ServiceOutcome = obs?.outcome ?? 'pending'
-                const exitUnconfirmed =
-                  obs &&
-                  (outcome === 'available' || outcome === 'restricted') &&
-                  obs.exitEvidence.status !== 'confirmed'
                 return (
                   <Chip
                     key={targetId}
                     size="small"
                     variant="outlined"
                     color={getOutcomeChipColor(outcome)}
-                    label={`${name} · ${t(`tests.outcomes.${outcome}`)}${
-                      exitUnconfirmed
-                        ? ` · ${t('proxies.quality.status.exitUnconfirmed')}`
-                        : ''
-                    }`}
+                    label={`${name} · ${t(`tests.outcomes.${outcome}`)}`}
                     onClick={() => handleJumpService(targetId)}
                   />
                 )

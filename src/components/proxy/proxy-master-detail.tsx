@@ -146,13 +146,7 @@ export const ProxyMasterDetail = ({ mode }: ProxyMasterDetailProps) => {
       }
       if (serviceFilterId) {
         const svc = quality.snapshot?.serviceResults[serviceFilterId]
-        if (
-          !svc ||
-          svc.legacyPendingRetest ||
-          svc.outcome !== 'available' ||
-          svc.exitEvidence.status !== 'confirmed' ||
-          svc.exitEvidence.family !== scoreFamily
-        ) {
+        if (!svc || svc.legacyPendingRetest || svc.outcome !== 'available') {
           return false
         }
       }

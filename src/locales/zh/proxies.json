@@ -149,19 +149,16 @@
       "expired": "已过期",
       "unattributed": "无法归属",
       "unconfirmed": "未确认",
-      "noSource": "无来源",
-      "exitUnconfirmed": "出口未确认"
+      "noSource": "无来源"
     },
     "missingReasons": {
       "unattributed": "节点未确定",
       "expired": "已超过 15 分钟",
       "empty_target_set": "未选择服务",
-      "missing_latency_samples": "有效延迟样本不足 3 次",
-      "missing_latency_samples_count": "延迟样本 {{count}}/3",
+      "missing_latency_samples": "暂无有效延迟",
       "missing_purity_score": "暂无纯净度",
       "missing_score_source": "评分来源未知",
       "unconfirmed_services": "部分服务未确认",
-      "service_exit_unconfirmed": "服务出口未确认",
       "incomparable_baseline": "测试条件不同"
     }
   }

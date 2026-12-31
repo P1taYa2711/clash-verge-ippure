@@ -198,9 +198,8 @@
           "error": "Error",
           "unavailable": "Unavailable"
         },
-        "targetsDisclosure": "Contacts IP providers, {{url}} and selected services",
         "progressIp": "IP: {{status}}",
-        "progressDelay": "Latency: {{count}}/{{target}} ({{status}})",
+        "progressDelay": "Latency: {{count}}/1 ({{status}})",
         "progressServices": "Services: {{done}}/{{total}}",
         "retryLatency": "Retry Latency",
         "delayStatus": {
@@ -211,10 +210,7 @@
           "skipped": "Skipped",
           "cancelled": "Cancelled"
         },
-        "exitUnconfirmedTag": "Exit unconfirmed",
         "scoreBreakdown": "L={{l}} · P={{p}} · S={{s}}",
-        "scoreMissingLatency": "Latency samples {{count}}/3",
-        "scoreMissingExit": "Service exit unconfirmed",
         "qualityScoreLabel": "Composite Score"
       }
     },

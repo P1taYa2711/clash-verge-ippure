@@ -149,19 +149,16 @@
       "expired": "Expired",
       "unattributed": "Unattributed",
       "unconfirmed": "Unconfirmed",
-      "noSource": "No source",
-      "exitUnconfirmed": "Exit unconfirmed"
+      "noSource": "No source"
     },
     "missingReasons": {
       "unattributed": "Node unknown",
       "expired": "Older than 15 min",
       "empty_target_set": "No services selected",
-      "missing_latency_samples": "Fewer than 3 valid latency samples",
-      "missing_latency_samples_count": "Latency samples {{count}}/3",
+      "missing_latency_samples": "No valid latency result",
       "missing_purity_score": "Purity unavailable",
       "missing_score_source": "Unknown score source",
       "unconfirmed_services": "Services pending",
-      "service_exit_unconfirmed": "Service exit unconfirmed",
       "incomparable_baseline": "Test conditions differ"
     }
   }

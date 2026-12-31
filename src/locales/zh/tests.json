@@ -82,11 +82,7 @@
       },
       "legacyPendingRetest": "旧记录 · 待复测",
       "inScoreSet": "计入评分",
-      "rateLimitCooldown": "限流冷却中：{{seconds}}s",
-      "exitEvidence": {
-        "confirmed": "出口 {{family}}",
-        "unconfirmed": "出口未确认"
-      }
+      "rateLimitCooldown": "限流冷却中：{{seconds}}s"
     }
   },
   "categories": {

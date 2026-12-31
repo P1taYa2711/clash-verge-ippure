@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ProxyViewV1 } from '@/types/proxy-view'
 
 import {
-  SAMPLE_EXIT_UNCONFIRMED,
-  SAMPLE_IPV6_ONLY_EXIT,
+  SAMPLE_DUAL_STACK,
   SAMPLE_PARTIAL_UNCONFIRMED,
   SAMPLE_SUCCESS_84,
   SAMPLE_UNATTRIBUTED,
@@ -109,8 +108,8 @@ describe('computeNodeQualityScore (D-01)', () => {
     })
 
     expect(score.latencyScore).toBe(90)
-    expect(score.medianDelayMs).toBe(95)
-    expect(score.delaySampleCount).toBe(3)
+    expect(score.delayMs).toBe(95)
+    expect(score.delaySampleCount).toBe(1)
     expect(score.purityScore).toBe(90)
     expect(score.serviceScore).toBe(75)
     expect(score.availableCount).toBe(3)
@@ -142,7 +141,7 @@ describe('computeNodeQualityScore (D-01)', () => {
     expect(score.missingReasons).toContain('unconfirmed_services')
   })
 
-  it('returns null total for empty target set and fewer than 3 latency samples', () => {
+  it('returns null total for empty target set or no valid latency sample', () => {
     const emptyTargetsScore = computeNodeQualityScore({
       family: 'ipv4',
       attribution: SAMPLE_SUCCESS_84.attribution,
@@ -156,19 +155,19 @@ describe('computeNodeQualityScore (D-01)', () => {
     expect(emptyTargetsScore.total).toBeNull()
     expect(emptyTargetsScore.missingReasons).toContain('empty_target_set')
 
-    const fewDelaysScore = computeNodeQualityScore({
+    const noDelayScore = computeNodeQualityScore({
       family: 'ipv4',
       attribution: SAMPLE_SUCCESS_84.attribution,
       ipObservations: SAMPLE_SUCCESS_84.ipObservations,
       serviceResults: SAMPLE_SUCCESS_84.serviceResults,
       selectedFunctionalTargetIds: DEFAULT_FUNCTIONAL_TARGET_IDS,
-      delaySamples: SAMPLE_SUCCESS_84.delaySamples.slice(0, 2),
+      delaySamples: [],
       delayTestUrl: DEFAULT_LATENCY_TEST_URL,
       nowMs: SAMPLE_SUCCESS_84.nowMs,
     })
-    expect(fewDelaysScore.total).toBeNull()
-    expect(fewDelaysScore.latencyScore).toBeNull()
-    expect(fewDelaysScore.missingReasons).toContain('missing_latency_samples')
+    expect(noDelayScore.total).toBeNull()
+    expect(noDelayScore.latencyScore).toBeNull()
+    expect(noDelayScore.missingReasons).toContain('missing_latency_samples')
 
     const wrongUrlLatency = computeLatencyScore(
       SAMPLE_SUCCESS_84.delaySamples.map((sample) => ({
@@ -180,6 +179,30 @@ describe('computeNodeQualityScore (D-01)', () => {
     )
     expect(wrongUrlLatency.score).toBeNull()
     expect(wrongUrlLatency.validSampleCount).toBe(0)
+  })
+
+  it('uses the latest matching valid latency, even with unordered history and failed tests', () => {
+    const now = SAMPLE_SUCCESS_84.nowMs
+    const url = DEFAULT_LATENCY_TEST_URL
+    const valid = { testUrl: url, delay: 50, time: now - 100 }
+    const invalid = [
+      { ...valid, time: now, delay: 0 },
+      { ...valid, time: now, delay: 100_000 },
+      { ...valid, time: now, delay: Number.NaN },
+      { ...valid, time: now, testUrl: 'https://other.example/test' },
+      { ...valid, time: now - DIAGNOSTIC_COMPARABLE_WINDOW_MS - 1 },
+    ]
+    expect(computeLatencyScore(invalid, url, now).score).toBeNull()
+    const history = [
+      valid,
+      ...invalid,
+      { ...valid, time: now - 200, delay: 300 },
+    ]
+    expect(computeLatencyScore(history, url, now)).toEqual({
+      delayMs: 50,
+      validSampleCount: 1,
+      score: 100,
+    })
   })
 
   it('marks scores expired beyond the 15-minute comparability window', () => {
@@ -302,95 +325,46 @@ describe('computeNodeQualityScore (D-01)', () => {
     })
 
     expect(ipv4Score.total).toBe(84)
-    expect(ipv4Score.exitUnconfirmedCount).toBe(0)
     expect(ipv6Score.total).toBeNull()
     expect(ipv6Score.purityScore).toBeNull()
     expect(ipv6Score.missingReasons).toContain('missing_purity_score')
   })
 
-  it('prevents IPv6-only confirmed services from scoring IPv4 and blocks unconfirmed or mismatched exits (§3.2)', () => {
-    const v4OnIpv6Sample = computeNodeQualityScore({
-      family: 'ipv4',
-      attribution: SAMPLE_IPV6_ONLY_EXIT.attribution,
-      ipObservations: SAMPLE_IPV6_ONLY_EXIT.ipObservations,
-      serviceResults: SAMPLE_IPV6_ONLY_EXIT.serviceResults,
-      selectedFunctionalTargetIds:
-        SAMPLE_IPV6_ONLY_EXIT.selectedFunctionalTargetIds,
-      delaySamples: SAMPLE_IPV6_ONLY_EXIT.delaySamples,
-      delayTestUrl: SAMPLE_IPV6_ONLY_EXIT.delayTestUrl,
-      nowMs: SAMPLE_IPV6_ONLY_EXIT.nowMs,
-    })
-    const v6OnIpv6Sample = computeNodeQualityScore({
-      family: 'ipv6',
-      attribution: SAMPLE_IPV6_ONLY_EXIT.attribution,
-      ipObservations: SAMPLE_IPV6_ONLY_EXIT.ipObservations,
-      serviceResults: SAMPLE_IPV6_ONLY_EXIT.serviceResults,
-      selectedFunctionalTargetIds:
-        SAMPLE_IPV6_ONLY_EXIT.selectedFunctionalTargetIds,
-      delaySamples: SAMPLE_IPV6_ONLY_EXIT.delaySamples,
-      delayTestUrl: SAMPLE_IPV6_ONLY_EXIT.delayTestUrl,
-      nowMs: SAMPLE_IPV6_ONLY_EXIT.nowMs,
-    })
-
-    // IPv4 purity 95 must NOT gain service credit from IPv6-only proofs.
-    expect(v4OnIpv6Sample.purityScore).toBe(95)
-    expect(v4OnIpv6Sample.availableCount).toBe(0)
-    expect(v4OnIpv6Sample.exitUnconfirmedCount).toBe(4)
-    expect(v4OnIpv6Sample.serviceScore).toBeNull()
-    expect(v4OnIpv6Sample.total).toBeNull()
-    expect(v4OnIpv6Sample.missingReasons).toContain('service_exit_unconfirmed')
-
-    // IPv6 purity 60 + L=90 + S=75 => round(27 + 18 + 30) = 75.
-    expect(v6OnIpv6Sample.purityScore).toBe(60)
-    expect(v6OnIpv6Sample.exitUnconfirmedCount).toBe(0)
-    expect(v6OnIpv6Sample.total).toBe(75)
-
-    // Unconfirmed exit (e.g., loopback proxy only) must stay null for composite score.
-    const unconfirmedExitScore = computeNodeQualityScore({
-      family: 'ipv4',
-      attribution: SAMPLE_EXIT_UNCONFIRMED.attribution,
-      ipObservations: SAMPLE_EXIT_UNCONFIRMED.ipObservations,
-      serviceResults: SAMPLE_EXIT_UNCONFIRMED.serviceResults,
-      selectedFunctionalTargetIds:
-        SAMPLE_EXIT_UNCONFIRMED.selectedFunctionalTargetIds,
-      delaySamples: SAMPLE_EXIT_UNCONFIRMED.delaySamples,
-      delayTestUrl: SAMPLE_EXIT_UNCONFIRMED.delayTestUrl,
-      nowMs: SAMPLE_EXIT_UNCONFIRMED.nowMs,
-    })
-    expect(unconfirmedExitScore.total).toBeNull()
-    expect(unconfirmedExitScore.exitUnconfirmedCount).toBe(4)
-    expect(unconfirmedExitScore.missingReasons).toContain(
-      'service_exit_unconfirmed',
-    )
-
-    // Echoed IP mismatch against family observation must fail closed.
-    const mismatchedIpServices = {
-      ...SAMPLE_SUCCESS_84.serviceResults,
-      'builtin:gemini': {
-        ...SAMPLE_SUCCESS_84.serviceResults['builtin:gemini'],
-        exitEvidence: {
-          status: 'confirmed' as const,
-          family: 'ipv4' as const,
-          observedExitIp: '198.51.100.77',
-          basis: 'target_echoed_ip' as const,
-        },
-      },
+  it('shares functional results across IP families while scoring each purity separately', () => {
+    const input = {
+      ...SAMPLE_DUAL_STACK,
+      selectedWebTargetIds: ['custom:site'],
     }
-    const mismatchedExitScore = computeNodeQualityScore({
-      family: 'ipv4',
-      attribution: SAMPLE_SUCCESS_84.attribution,
-      ipObservations: SAMPLE_SUCCESS_84.ipObservations,
-      serviceResults: mismatchedIpServices,
-      selectedFunctionalTargetIds: DEFAULT_FUNCTIONAL_TARGET_IDS,
-      delaySamples: SAMPLE_SUCCESS_84.delaySamples,
-      delayTestUrl: DEFAULT_LATENCY_TEST_URL,
-      nowMs: SAMPLE_SUCCESS_84.nowMs,
+    const ipv4 = computeNodeQualityScore({ ...input, family: 'ipv4' })
+    const ipv6 = computeNodeQualityScore({ ...input, family: 'ipv6' })
+    expect(ipv4.purityScore).toBe(95)
+    expect(ipv6.purityScore).toBe(60)
+    for (const score of [ipv4, ipv6]) {
+      expect(score.availableCount).toBe(3)
+      expect(score.restrictedCount).toBe(1)
+      expect(score.webReachableCount).toBe(1)
+      expect(score.functionalTotal).toBe(4)
+      expect(score.serviceScore).toBe(75)
+      expect(score.missingReasons).toEqual([])
+    }
+    expect(ipv4.total).toBe(86)
+    expect(ipv6.total).toBe(75)
+  })
+
+  it('scores a single available or restricted service without exit proof', () => {
+    const input = { ...SAMPLE_SUCCESS_84, family: 'ipv4' as const }
+    const yes = computeNodeQualityScore({
+      ...input,
+      selectedFunctionalTargetIds: ['builtin:gemini'],
     })
-    expect(mismatchedExitScore.total).toBeNull()
-    expect(mismatchedExitScore.exitUnconfirmedCount).toBe(1)
-    expect(mismatchedExitScore.missingReasons).toContain(
-      'service_exit_unconfirmed',
-    )
+    const no = computeNodeQualityScore({
+      ...input,
+      selectedFunctionalTargetIds: ['builtin:youtube'],
+    })
+    expect(yes.serviceScore).toBe(100)
+    expect(yes.total).toBe(94)
+    expect(no.serviceScore).toBe(0)
+    expect(no.total).toBe(54)
   })
 
   it('sorts valid scores descending, preserves ties, and pushes invalid/expired/untested items last', () => {
@@ -408,23 +382,11 @@ describe('computeNodeQualityScore (D-01)', () => {
       { ip: '203.0.113.11', fraudScore: 0, isResidential: true },
       { observedAt: SAMPLE_SUCCESS_84.nowMs, checkId: 'high' },
     )!
-    const highServices = Object.fromEntries(
-      Object.entries(SAMPLE_SUCCESS_84.serviceResults).map(([id, obs]) => [
-        id,
-        {
-          ...obs,
-          exitEvidence: {
-            ...obs.exitEvidence,
-            observedExitIp: '203.0.113.11',
-          },
-        },
-      ]),
-    )
     const highScore = computeNodeQualityScore({
       family: 'ipv4',
       attribution: SAMPLE_SUCCESS_84.attribution,
       ipObservations: [highObs],
-      serviceResults: highServices,
+      serviceResults: SAMPLE_SUCCESS_84.serviceResults,
       selectedFunctionalTargetIds: DEFAULT_FUNCTIONAL_TARGET_IDS,
       delaySamples: SAMPLE_SUCCESS_84.delaySamples,
       delayTestUrl: DEFAULT_LATENCY_TEST_URL,

@@ -2,13 +2,14 @@ import {
   buildTargetSetKey,
   DIAGNOSTIC_COMPARABLE_WINDOW_MS,
   type ExitAttribution,
+  isValidNodeDelay,
   type NodeDelaySample,
   type NodeQualityScore,
   type NodeScoreBaseline,
   type NodeScoreMissingReason,
   type ServiceObservation,
 } from './diagnostic-types'
-import { areSameIp, type IpInfo } from './ip-purity'
+import type { IpInfo } from './ip-purity'
 
 export const NODE_SCORE_WEIGHTS = {
   latency: 0.3,
@@ -16,53 +17,44 @@ export const NODE_SCORE_WEIGHTS = {
   services: 0.4,
 } as const
 
-const MIN_LATENCY_SAMPLES = 3
-
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
+
+export const latestValidDelay = (
+  samples: readonly NodeDelaySample[],
+  delayTestUrl: string,
+  nowMs: number,
+  windowMs: number = DIAGNOSTIC_COMPARABLE_WINDOW_MS,
+): number | null => {
+  const url = delayTestUrl.trim()
+  let latest: NodeDelaySample | undefined
+  for (const sample of samples) {
+    if (
+      isValidNodeDelay(sample.delay) &&
+      Number.isFinite(sample.time) &&
+      sample.time > 0 &&
+      nowMs - sample.time <= windowMs &&
+      (!url || sample.testUrl.trim() === url) &&
+      (!latest || sample.time >= latest.time)
+    ) {
+      latest = sample
+    }
+  }
+  return latest?.delay ?? null
+}
 
 export const computeLatencyScore = (
   samples: readonly NodeDelaySample[],
   delayTestUrl: string,
   nowMs: number,
   windowMs: number = DIAGNOSTIC_COMPARABLE_WINDOW_MS,
-): {
-  score: number | null
-  medianDelayMs: number | null
-  validSampleCount: number
-} => {
-  const normalizedUrl = delayTestUrl.trim()
-  const recentValid = samples
-    .filter(
-      (sample) =>
-        sample.delay > 0 &&
-        Number.isFinite(sample.delay) &&
-        sample.time > 0 &&
-        nowMs - sample.time <= windowMs &&
-        (!normalizedUrl || sample.testUrl.trim() === normalizedUrl),
-    )
-    .slice()
-    .sort((left, right) => right.time - left.time)
-    .slice(0, MIN_LATENCY_SAMPLES)
-
-  if (recentValid.length < MIN_LATENCY_SAMPLES) {
-    return {
-      score: null,
-      medianDelayMs: null,
-      validSampleCount: recentValid.length,
-    }
-  }
-
-  const sortedDelays = recentValid
-    .map((sample) => sample.delay)
-    .sort((left, right) => left - right)
-  const medianDelayMs = sortedDelays[1]
-  // Exact §5 formula without premature rounding.
-  const score = clamp(((500 - medianDelayMs) / 450) * 100, 0, 100)
+) => {
+  const delayMs = latestValidDelay(samples, delayTestUrl, nowMs, windowMs)
   return {
-    score,
-    medianDelayMs,
-    validSampleCount: recentValid.length,
+    delayMs,
+    score:
+      delayMs === null ? null : clamp(((500 - delayMs) / 450) * 100, 0, 100),
+    validSampleCount: delayMs === null ? 0 : 1,
   }
 }
 
@@ -157,8 +149,6 @@ export const computeNodeQualityScore = (
   let availableCount = 0
   let restrictedCount = 0
   let unconfirmedCount = 0
-  let exitUnconfirmedCount = 0
-  let oldestServiceTime: number | null = null
   let latestServiceTime: number | null = null
   let anyServiceExpired = false
 
@@ -170,10 +160,6 @@ export const computeNodeQualityScore = (
     }
     const checkedAt = obs.checkedAtMs ?? null
     if (checkedAt !== null) {
-      oldestServiceTime =
-        oldestServiceTime === null
-          ? checkedAt
-          : Math.min(oldestServiceTime, checkedAt)
       latestServiceTime =
         latestServiceTime === null
           ? checkedAt
@@ -184,25 +170,10 @@ export const computeNodeQualityScore = (
         continue
       }
     }
-    if (obs.outcome === 'available' || obs.outcome === 'restricted') {
-      const exitMatchesFamily =
-        obs.exitEvidence.status === 'confirmed' &&
-        obs.exitEvidence.family === input.family &&
-        obs.exitEvidence.observedExitIp !== null &&
-        familyObservation !== null &&
-        areSameIp(
-          obs.exitEvidence.observedExitIp,
-          familyObservation.normalizedIp,
-        )
-      if (!exitMatchesFamily) {
-        exitUnconfirmedCount += 1
-        continue
-      }
-      if (obs.outcome === 'available') {
-        availableCount += 1
-      } else {
-        restrictedCount += 1
-      }
+    if (obs.outcome === 'available') {
+      availableCount += 1
+    } else if (obs.outcome === 'restricted') {
+      restrictedCount += 1
     } else {
       unconfirmedCount += 1
     }
@@ -219,20 +190,10 @@ export const computeNodeQualityScore = (
   let serviceScore: number | null = null
   if (functionalIds.length === 0) {
     missingReasons.push('empty_target_set')
+  } else if (unconfirmedCount > 0) {
+    missingReasons.push('unconfirmed_services')
   } else {
-    if (unconfirmedCount > 0) {
-      missingReasons.push('unconfirmed_services')
-    }
-    if (exitUnconfirmedCount > 0) {
-      missingReasons.push('service_exit_unconfirmed')
-    }
-    if (unconfirmedCount === 0 && exitUnconfirmedCount === 0) {
-      serviceScore = clamp(
-        (100 * availableCount) / functionalIds.length,
-        0,
-        100,
-      )
-    }
+    serviceScore = (100 * availableCount) / functionalIds.length
   }
 
   const purityExpired =
@@ -270,7 +231,7 @@ export const computeNodeQualityScore = (
     latencyScore: latency.score,
     purityScore,
     serviceScore,
-    medianDelayMs: latency.medianDelayMs,
+    delayMs: latency.delayMs,
     delaySampleCount: latency.validSampleCount,
     delayTestUrl: input.delayTestUrl.trim() || null,
     scoreProvider,
@@ -278,7 +239,6 @@ export const computeNodeQualityScore = (
     availableCount,
     restrictedCount,
     unconfirmedCount,
-    exitUnconfirmedCount,
     functionalTotal: functionalIds.length,
     webReachableCount,
     webTotal: webIds.length,

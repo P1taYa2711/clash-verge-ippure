@@ -240,19 +240,11 @@ const parseLegacyUnlockResults = (
         checkedAtMs: null,
         expiresAtMs: null,
         latencyMs: null,
-        verificationScope: null,
-        evidenceDetail: null,
         retryAfterSecs: null,
         retryAfterUntilMs: null,
         httpStatus: null,
         identityKey: null,
         attribution: null,
-        exitEvidence: {
-          status: 'unconfirmed',
-          family: 'unknown',
-          observedExitIp: null,
-          basis: 'proxy_loopback_only',
-        },
         urlVersion: matched.urlVersion,
         legacyPendingRetest: legacyStatus !== 'Pending',
       }
@@ -349,7 +341,10 @@ export const loadDiagnosticHistory = (
             Array.isArray((entry as SanitizedDiagnosticHistoryEntry).services),
         ),
     )
-    return pruneDiagnosticHistory(valid, nowMs)
+    return pruneDiagnosticHistory(valid, nowMs).map((entry) => ({
+      ...entry,
+      services: toSanitizedServiceSummaries(entry.services),
+    }))
   } catch {
     return []
   }
@@ -388,7 +383,7 @@ export const toSanitizedIpSummary = (obs: IpInfo): SanitizedIpSummary => ({
 })
 
 export const toSanitizedServiceSummaries = (
-  observations: readonly ServiceObservation[],
+  observations: readonly SanitizedServiceSummary[],
 ): SanitizedServiceSummary[] =>
   observations.map((obs) => ({
     targetId: obs.targetId,
@@ -398,8 +393,6 @@ export const toSanitizedServiceSummaries = (
     outcome: obs.outcome,
     region: obs.region,
     checkedAtMs: obs.checkedAtMs,
-    exitProofStatus: obs.exitEvidence.status,
-    exitFamily: obs.exitEvidence.family,
   }))
 
 export interface FormatSanitizedReportInput {
@@ -457,7 +450,7 @@ export const formatSanitizedDiagnosticReport = (
       const scopeTag =
         svc.goal === 'web_reachability' ? 'web_reachability' : 'feature'
       lines.push(
-        `- ${svc.name} [${scopeTag}]: ${svc.outcome} | exit=${svc.exitEvidence.status}:${svc.exitEvidence.family}${svc.region ? ` (${svc.region})` : ''}${svc.latencyMs !== null ? ` ${svc.latencyMs}ms` : ''}`,
+        `- ${svc.name} [${scopeTag}]: ${svc.outcome}${svc.region ? ` (${svc.region})` : ''}${svc.latencyMs !== null ? ` ${svc.latencyMs}ms` : ''}`,
       )
     }
   }

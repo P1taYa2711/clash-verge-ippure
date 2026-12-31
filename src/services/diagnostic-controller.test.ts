@@ -31,6 +31,7 @@ import {
   hasLocalTagCollision,
   LEGACY_UNLOCK_RESULTS_STORAGE_KEY,
   loadCustomTargets,
+  loadDiagnosticHistory,
   loadFavoriteNodes,
   pruneDiagnosticHistory,
   toSanitizedIpSummary,
@@ -38,6 +39,7 @@ import {
 import {
   DEFAULT_FUNCTIONAL_TARGET_IDS,
   DEFAULT_LATENCY_TEST_URL,
+  DIAGNOSTIC_COMPARABLE_WINDOW_MS,
   DIAGNOSTIC_HISTORY_MAX_ENTRIES,
   DIAGNOSTIC_HISTORY_TTL_MS,
   type SanitizedDiagnosticHistoryEntry,
@@ -185,9 +187,6 @@ const BUILTIN_ITEMS: UnlockItem_Serialize[] = [
     evidence_detail: null,
     retry_after_secs: null,
     http_status: null,
-    exit_proof: 'unconfirmed',
-    exit_family: 'unknown',
-    observed_exit_ip: null,
   },
   {
     id: 'builtin:chatgpt',
@@ -204,9 +203,6 @@ const BUILTIN_ITEMS: UnlockItem_Serialize[] = [
     evidence_detail: null,
     retry_after_secs: null,
     http_status: null,
-    exit_proof: 'unconfirmed',
-    exit_family: 'unknown',
-    observed_exit_ip: null,
   },
   {
     id: 'builtin:claude',
@@ -223,9 +219,6 @@ const BUILTIN_ITEMS: UnlockItem_Serialize[] = [
     evidence_detail: null,
     retry_after_secs: null,
     http_status: null,
-    exit_proof: 'unconfirmed',
-    exit_family: 'unknown',
-    observed_exit_ip: null,
   },
   {
     id: 'builtin:youtube',
@@ -242,9 +235,6 @@ const BUILTIN_ITEMS: UnlockItem_Serialize[] = [
     evidence_detail: null,
     retry_after_secs: null,
     http_status: null,
-    exit_proof: 'unconfirmed',
-    exit_family: 'unknown',
-    observed_exit_ip: null,
   },
 ]
 
@@ -268,9 +258,6 @@ const makeUnlockItem = (
     evidence_detail: null,
     retry_after_secs: null,
     http_status: null,
-    exit_proof: 'unconfirmed',
-    exit_family: 'unknown',
-    observed_exit_ip: null,
   }
   return {
     ...base,
@@ -405,7 +392,7 @@ describe('IP observation fidelity and mismatch rejection (B-01)', () => {
 })
 
 describe('privacy redaction, opt-in history, and legacy results (B-02)', () => {
-  it('always redacts full IPv4/IPv6, raw node names, echoed exit IPs, credentials, and tokens without double-redaction artifacts', () => {
+  it('always redacts full IPv4/IPv6, raw node names, credentials, and tokens without double-redaction artifacts', () => {
     const nowMs = Date.now()
     const ipv4 = parseIpPureResponse(
       { ip: '203.0.113.10', fraudScore: 10, countryCode: 'US' },
@@ -432,12 +419,6 @@ describe('privacy redaction, opt-in history, and legacy results (B-02)', () => {
         {
           ...SAMPLE_SUCCESS_84.serviceResults['builtin:gemini'],
           name: 'Gemini https://alice:supersecret@example.com?token=tok_live_123456 Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret',
-          exitEvidence: {
-            status: 'confirmed',
-            family: 'ipv4',
-            observedExitIp: '203.0.113.10',
-            basis: 'target_echoed_ip',
-          },
         },
       ],
     })
@@ -453,7 +434,8 @@ describe('privacy redaction, opt-in history, and legacy results (B-02)', () => {
     expect(report).toContain(nodeTag)
     expect(report).toContain('203.0.*.*')
     expect(report).toContain('2001:db8:*')
-    expect(report).toContain('exit=confirmed:ipv4')
+    expect(report).not.toContain('exit=')
+    expect(report).toContain('[feature]: available')
 
     const errText = sanitizeErrorMessage(
       new Error(
@@ -487,13 +469,7 @@ describe('privacy redaction, opt-in history, and legacy results (B-02)', () => {
       ipController: fakeIp.controller,
       getUnlockItems: async () => BUILTIN_ITEMS,
       checkServiceBatch: async (_batchId, targets) =>
-        targets.map((target) =>
-          makeUnlockItem(target.id, 'available', {
-            exit_proof: 'target_echoed_ip',
-            exit_family: 'ipv4',
-            observed_exit_ip: '203.0.113.42',
-          }),
-        ),
+        targets.map((target) => makeUnlockItem(target.id, 'available')),
     })
 
     await diag.init()
@@ -531,8 +507,20 @@ describe('privacy redaction, opt-in history, and legacy results (B-02)', () => {
       rawStored,
     ) as SanitizedDiagnosticHistoryEntry[]
     expect(parsedHistory[0].nodeFingerprint).toMatch(/^id_[0-9a-f]{32}$/)
-    expect(parsedHistory[0].services[0].exitProofStatus).toBe('confirmed')
-    expect(parsedHistory[0].services[0].exitFamily).toBe('ipv4')
+    const service = parsedHistory[0].services[0]
+    expect(service.outcome).toBe('available')
+    expect(service).not.toHaveProperty('exitProofStatus')
+    expect(service).not.toHaveProperty('exitFamily')
+    const legacy = {
+      ...service,
+      exitProofStatus: 'unconfirmed',
+      exitFamily: 'unknown',
+    }
+    memoryStorage.setItem(
+      DIAGNOSTIC_HISTORY_STORAGE_KEY,
+      JSON.stringify([{ ...parsedHistory[0], services: [legacy] }]),
+    )
+    expect(loadDiagnosticHistory()[0].services).toEqual([service])
 
     // Write 30 more rounds (total 31 entries) and verify eviction to max 30.
     for (let i = 0; i < 30; i++) {
@@ -991,8 +979,8 @@ describe('cross-page coordination, switch guards, and recovery (联调-01/02/03)
   })
 })
 
-describe('BCD-01 latency top-up, joint cancel, epoch invalidation, exit proof mapping, and DNS honesty', () => {
-  it('tops up latency samples from 2->3 in 1 probe, skips when already 3, caps failures at 3, and supports manual retry', async () => {
+describe('joint latency, cancellation, node changes and DNS', () => {
+  it('requests one latency test per attempt, reuses it and refreshes after expiry', async () => {
     const ctx = makeGlobalContext('US-A', 'rec-a')
     const nowMs = Date.now()
     const ipv4 = parseIpPureResponse(
@@ -1007,13 +995,7 @@ describe('BCD-01 latency top-up, joint cancel, epoch invalidation, exit proof ma
       ipController: fakeIp.controller,
       getUnlockItems: async () => BUILTIN_ITEMS,
       checkServiceBatch: async (_batchId, targets) =>
-        targets.map((t) =>
-          makeUnlockItem(t.id, 'available', {
-            exit_proof: 'target_echoed_ip',
-            exit_family: 'ipv4',
-            observed_exit_ip: '203.0.113.10',
-          }),
-        ),
+        targets.map((t) => makeUnlockItem(t.id, 'available')),
       delayProbe: async () => {
         probeCalls += 1
         if (failMode) {
@@ -1025,38 +1007,33 @@ describe('BCD-01 latency top-up, joint cancel, epoch invalidation, exit proof ma
 
     await diag.init()
 
-    // All 3 attempts fail -> capped at 3, status failed, no infinite loop.
     await diag.runJointCheck()
-    expect(probeCalls).toBe(3)
+    expect(probeCalls).toBe(1)
     expect(diag.getSnapshot().jointDelay.status).toBe('failed')
-    expect(diag.getSnapshot().jointDelay.attempts).toBe(3)
     expect(diag.getSnapshot().jointDelay.error).toBeTruthy()
 
-    // Manual retry succeeds with 3 valid samples.
     failMode = false
-    probeCalls = 0
+    await diag.retryLatencyTopUp()
+    expect(probeCalls).toBe(2)
+    expect(diag.getSnapshot().jointDelay.status).toBe('done')
+    const snapshot = diag.getSnapshot().nodeSnapshots[ctx.attribution.nodeKey!]
+    expect(snapshot.delaySamples).toHaveLength(1)
+    expect(
+      computeNodeQualityScore({
+        ...snapshot,
+        family: 'ipv4',
+        selectedFunctionalTargetIds: diag.getSnapshot().selectedTargetIds,
+        nowMs: Date.now(),
+      }).total,
+    ).toBe(94)
+
+    await diag.runJointCheck()
+    expect(probeCalls).toBe(2)
+    expect(diag.getSnapshot().jointDelay.status).toBe('done')
+
+    vi.advanceTimersByTime(DIAGNOSTIC_COMPARABLE_WINDOW_MS + 1)
     await diag.retryLatencyTopUp()
     expect(probeCalls).toBe(3)
-    expect(diag.getSnapshot().jointDelay.status).toBe('done')
-    expect(diag.getSnapshot().jointDelay.validSamples).toBe(3)
-
-    // Re-running when 3 fresh samples exist performs 0 extra probes.
-    probeCalls = 0
-    await diag.retryLatencyTopUp()
-    expect(probeCalls).toBe(0)
-    expect(diag.getSnapshot().jointDelay.attempts).toBe(0)
-    expect(diag.getSnapshot().jointDelay.status).toBe('done')
-
-    // With 2 valid samples remaining, tops up with exactly 1 probe.
-    const nodeKey = ctx.attribution.nodeKey!
-    diag.getSnapshot().nodeSnapshots[nodeKey].delaySamples = [
-      { delay: 80, time: Date.now() - 2000, testUrl: DEFAULT_LATENCY_TEST_URL },
-      { delay: 90, time: Date.now() - 1000, testUrl: DEFAULT_LATENCY_TEST_URL },
-    ]
-    probeCalls = 0
-    await diag.retryLatencyTopUp()
-    expect(probeCalls).toBe(1)
-    expect(diag.getSnapshot().jointDelay.validSamples).toBe(3)
     expect(diag.getSnapshot().jointDelay.status).toBe('done')
   })
 
@@ -1133,13 +1110,7 @@ describe('BCD-01 latency top-up, joint cancel, epoch invalidation, exit proof ma
       ipController: fakeIp.controller,
       getUnlockItems: async () => BUILTIN_ITEMS,
       checkServiceBatch: async (_batchId, targets) =>
-        targets.map((t) =>
-          makeUnlockItem(t.id, 'available', {
-            exit_proof: 'target_echoed_ip',
-            exit_family: 'ipv4',
-            observed_exit_ip: '203.0.113.10',
-          }),
-        ),
+        targets.map((t) => makeUnlockItem(t.id, 'available')),
     })
 
     await diag.init()
@@ -1180,7 +1151,7 @@ describe('BCD-01 latency top-up, joint cancel, epoch invalidation, exit proof ma
     clearSpy.mockRestore()
   })
 
-  it('maps Rust exit_proof strictly and keeps DNS consistency opt-in without hidden probes', async () => {
+  it('keeps service outcomes and DNS opt-in independent of exit data', async () => {
     const ctx = makeGlobalContext('US-A', 'rec-a')
     const fakeIp = createFakeIpController(ctx)
     const diag = createDiagnosticController({
@@ -1188,38 +1159,19 @@ describe('BCD-01 latency top-up, joint cancel, epoch invalidation, exit proof ma
       getUnlockItems: async () => BUILTIN_ITEMS,
       checkServiceBatch: async (_batchId, targets) =>
         targets.map((t) =>
-          t.id === 'builtin:chatgpt'
-            ? makeUnlockItem(t.id, 'region_only', {
-                exit_proof: 'target_echoed_ip',
-                exit_family: 'ipv6',
-                observed_exit_ip: '2001:db8::60',
-              })
-            : makeUnlockItem(t.id, 'available', {
-                exit_proof: 'unconfirmed',
-                exit_family: 'unknown',
-                observed_exit_ip: null,
-              }),
+          makeUnlockItem(
+            t.id,
+            t.id === 'builtin:chatgpt' ? 'region_only' : 'available',
+          ),
         ),
     })
 
     await diag.init()
     await diag.runServiceCheck(['builtin:gemini', 'builtin:chatgpt'])
-    expect(
-      diag.getSnapshot().serviceResults['builtin:chatgpt'].exitEvidence,
-    ).toEqual({
-      status: 'confirmed',
-      family: 'ipv6',
-      observedExitIp: '2001:db8::60',
-      basis: 'target_echoed_ip',
-    })
-    expect(
-      diag.getSnapshot().serviceResults['builtin:gemini'].exitEvidence,
-    ).toEqual({
-      status: 'unconfirmed',
-      family: 'unknown',
-      observedExitIp: null,
-      basis: 'proxy_loopback_only',
-    })
+    const results = diag.getSnapshot().serviceResults
+    expect(results['builtin:chatgpt'].outcome).toBe('region_only')
+    expect(results['builtin:gemini'].outcome).toBe('available')
+    expect(results['builtin:gemini']).not.toHaveProperty('exitEvidence')
 
     expect(diag.getSnapshot().dnsState.status).toBe('untested')
     await diag.checkDnsConsistencyWithConsent(false)
@@ -1262,6 +1214,9 @@ it('shares list delay samples across groups by record and URL without counting o
   }
   try {
     await check('first')
+    await diag.retryLatencyTopUp()
+    expect(probe).not.toHaveBeenCalled()
+    expect(diag.getSnapshot().jointDelay.status).toBe('done')
     await check('second')
     await check('first', { ...member, recordId: 'rec-b' })
     delayManager.setUrl('different', 'https://example.org/test')
@@ -1269,10 +1224,8 @@ it('shares list delay samples across groups by record and URL without counting o
     const snap = diag.getSnapshot().nodeSnapshots[ctx.attribution.nodeKey!]
     expect(snap.delaySamples).toHaveLength(2)
     await diag.retryLatencyTopUp()
-    expect(probe).toHaveBeenCalledTimes(1)
-    expect(
-      diag.getSnapshot().nodeSnapshots[ctx.attribution.nodeKey!].delaySamples,
-    ).toHaveLength(3)
+    expect(probe).not.toHaveBeenCalled()
+    expect(diag.getSnapshot().jointDelay.status).toBe('done')
   } finally {
     diag.dispose()
     mock.mockRestore()

@@ -21,8 +21,7 @@ mod youtube;
 
 pub use custom::{check_custom_unlock_item, check_custom_unlock_item_with_id};
 pub use types::{
-    ServiceBatchEvent, ServiceCategory, ServiceCheckGoal, ServiceExitFamily, ServiceExitProof, ServiceOutcome,
-    ServiceTargetRequest, UnlockItem,
+    ServiceBatchEvent, ServiceCategory, ServiceCheckGoal, ServiceOutcome, ServiceTargetRequest, UnlockItem,
 };
 pub use utils::{MAX_REDIRECTS, MAX_RESPONSE_BODY_BYTES, STATUS_FAILED_TLS};
 
@@ -768,38 +767,28 @@ mod tests {
     }
 
     #[test]
-    fn parse_trace_body_accepts_public_ips_and_rejects_loopback_unspecified_or_invalid() {
-        let v4 = super::utils::parse_trace_body("fl=123\nip=203.0.113.10\nloc=us\n");
-        assert_eq!(v4.loc.as_deref(), Some("US"));
-        assert_eq!(v4.ip.as_deref(), Some("203.0.113.10"));
-        assert_eq!(v4.family, super::ServiceExitFamily::Ipv4);
-
-        let v6 = super::utils::parse_trace_body("ip=2001:db8::60\nloc=jp\n");
-        assert_eq!(v6.loc.as_deref(), Some("JP"));
-        assert_eq!(v6.ip.as_deref(), Some("2001:db8::60"));
-        assert_eq!(v6.family, super::ServiceExitFamily::Ipv6);
-
-        for invalid in ["127.0.0.1", "::1", "0.0.0.0", "::", "not-an-ip", ""] {
-            let obs = super::utils::parse_trace_body(&format!("ip={invalid}\nloc=US\n"));
-            assert_eq!(obs.loc.as_deref(), Some("US"));
-            assert!(obs.ip.is_none(), "must reject {invalid}");
-            assert_eq!(obs.family, super::ServiceExitFamily::Unknown);
-        }
+    fn edge_region_uses_only_the_country_field() {
+        use super::utils::parse_trace_region;
+        assert_eq!(parse_trace_region("ip=203.0.113.10\nloc=us\n").as_deref(), Some("US"));
+        assert_eq!(parse_trace_region("loc=jp\n").as_deref(), Some("JP"));
+        assert_eq!(parse_trace_region("ip=2001:db8::60\n"), None);
+        assert_eq!(parse_trace_region("loc=203.0.113.10\n"), None);
     }
 
     #[tokio::test]
-    async fn custom_probe_keeps_exit_proof_unconfirmed_and_blocks_credential_or_scheme_redirects() {
+    async fn custom_probe_reports_reachability_and_blocks_credential_or_scheme_redirects() {
         let client = unlock_client_builder().no_proxy().build().unwrap();
 
         let ok_url =
             spawn_mock_http_server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string());
-        let ok_res = super::check_custom_unlock_item(&client, "MockExitUnconf", &ok_url)
+        let ok_res = super::check_custom_unlock_item(&client, "MockWeb", &ok_url)
             .await
             .unwrap();
         assert_eq!(ok_res.outcome, ServiceOutcome::WebReachable);
-        assert_eq!(ok_res.exit_proof, super::ServiceExitProof::Unconfirmed);
-        assert_eq!(ok_res.exit_family, super::ServiceExitFamily::Unknown);
-        assert!(ok_res.observed_exit_ip.is_none());
+        let payload = serde_json::to_value(&ok_res).unwrap();
+        for key in ["exit_proof", "exit_family", "observed_exit_ip"] {
+            assert!(payload.get(key).is_none());
+        }
 
         let cred_redirect_url = spawn_mock_http_server(
             "HTTP/1.1 302 Found\r\nLocation: http://alice:s3cr3t@127.0.0.1:9/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"

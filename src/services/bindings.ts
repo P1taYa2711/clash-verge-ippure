@@ -1229,10 +1229,6 @@ export type ServiceCategory =
 
 export type ServiceCheckGoal = 'feature_availability' | 'web_reachability'
 
-export type ServiceExitFamily = 'ipv4' | 'ipv6' | 'unknown'
-
-export type ServiceExitProof = 'target_echoed_ip' | 'unconfirmed'
-
 /**  Why the Service was unavailable when the core fell back to Sidecar. */
 export type ServiceFallbackNotice =
   | { kind: 'unavailable' }
@@ -1320,9 +1316,6 @@ export type UnlockItem_Deserialize = {
   evidence_detail?: string | null
   retry_after_secs?: number | null
   http_status?: number | null
-  exit_proof: ServiceExitProof
-  exit_family: ServiceExitFamily
-  observed_exit_ip?: string | null
 }
 
 export type UnlockItem_Serialize = {
@@ -1340,9 +1333,6 @@ export type UnlockItem_Serialize = {
   evidence_detail: string | null
   retry_after_secs: number | null
   http_status: number | null
-  exit_proof: ServiceExitProof
-  exit_family: ServiceExitFamily
-  observed_exit_ip: string | null
 }
 
 export type ValidationErrorKind =

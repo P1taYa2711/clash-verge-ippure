@@ -18,6 +18,7 @@ import { sanitizeErrorMessage } from '@/utils/sanitize-sensitive'
 
 import {
   DEFAULT_LATENCY_TEST_URL,
+  isValidNodeDelay,
   type NodeDelaySample,
 } from './diagnostic-types'
 
@@ -286,7 +287,7 @@ class DelayManager {
     delay: number,
     time: number,
   ) {
-    if (delay <= 0 || !Number.isFinite(delay) || delay >= 1e5) return
+    if (!isValidNodeDelay(delay)) return
     const key = sampleKey(recordId, testUrl)
     const prev = this.sampleHistory.get(key) ?? []
     const next: NodeDelaySample[] = [
@@ -318,7 +319,7 @@ class DelayManager {
       Boolean(details?.history?.length) && memberTestUrl === effectiveUrl
     const coreSamples: NodeDelaySample[] = canUseCoreHistory
       ? (details?.history ?? [])
-          .filter((item) => item.delay > 0 && Number.isFinite(item.delay))
+          .filter((item) => isValidNodeDelay(item.delay))
           .map((item) => ({
             delay: item.delay,
             time: Date.parse(item.time) || 0,

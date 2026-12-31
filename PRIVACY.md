@@ -91,10 +91,10 @@ WebView2 `localStorage` on your device (never synced to any server):
   retains at most 30 entries for 7 days containing **sanitized summaries only**
   (masked IP prefixes, deterministic correlatable local node tags using
   128-bit dual-lane FNV-1a — **not cryptographic anonymization** — service
-  outcomes, exit-proof status/family without echoed exit IPs, and score metadata;
-  never full IP addresses, raw node names, proxy chains, credentials, raw HTTP
-  responses, or token-bearing URLs). When two distinct node keys collide or are
-  ambiguous, history comparison and scoring fail closed. Turning history off or
+  outcomes and score metadata). History excludes full IP addresses, raw node
+  names, proxy chains, credentials, raw HTTP responses and token-bearing URLs.
+  When two distinct node keys collide or are ambiguous, history comparison and
+  scoring fail closed. Turning history off or
   clicking *Clear History* deletes `clash_3d_diagnostic_history` and the legacy
   `clash_verge_unlock_results` cache without touching favorites or custom
   targets.
@@ -209,7 +209,8 @@ the IP card in Home page settings, or keep the Home page closed.
 Testing a proxy, proxy group, or Home page test card sends a request through
 your configured proxy to `https://www.gstatic.com/generate_204` or to the test
 URL you configured. Custom test URLs containing embedded usernames or passwords
-are rejected.
+are rejected. Joint Check reuses the most recent valid latency result for that
+node and URL within 15 minutes. If none is available, it requests one test.
 
 ### 4.7 AI & website availability center — *user-initiated*
 
@@ -229,14 +230,12 @@ HTTP/HTTPS websites you add.
   concurrency limit of 3 requests (15s per target, 60s per batch). HTTP 429
   `Retry-After` cooldowns are honored, and cancelling or switching nodes aborts
   in-flight requests and discards late callbacks.
-- **Evidence grading & exit proof:** Generic custom websites record *Web
-  Reachable* rather than *Feature Available* and are excluded from functional
-  node quality scores. Challenge pages, login gates, region-only probes, and
-  transport errors are never reported as available. Connecting through the local
-  loopback proxy port alone does not prove which external IP address family a
-  target saw; only a target-echoed non-loopback IP from the same endpoint marks
-  exit proof confirmed. Unconfirmed services remain visible in the Availability
-  Center but are excluded from address-family composite scores.
+- **Service results** use each selected feature's availability or restriction
+  status. The app ignores IPs returned in service region checks. It does not
+  compare service IPs with the IP Health Report. IPv4 and IPv6 retain their
+  own purity scores and share the node's service results. Custom websites
+  contribute web reachability only. Challenge pages, login prompts, region-only
+  results and transport errors do not count as available.
 
 ### 4.8 DNS
 
